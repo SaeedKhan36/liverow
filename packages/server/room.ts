@@ -181,8 +181,9 @@ export function makeRoom<E extends Env>(app: App<E>) {
     }
     // Read in bounded batches. One failing query must not hold back the rest of the room.
     private async read(topic: string, groups: SubscriptionGroup[]) {
-      const results: (Awaited<ReturnType<typeof readGroups>>[number] | Error)[] =
-        [];
+      const results: (
+        Awaited<ReturnType<typeof readGroups>>[number] | Error
+      )[] = [];
       for (let i = 0; i < groups.length; i += 20) {
         const chunk = groups.slice(i, i + 20);
         try {

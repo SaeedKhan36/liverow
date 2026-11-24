@@ -10,11 +10,11 @@ import { neonStore } from "../../packages/neon";
 declare const USE_PG: boolean;
 type TeamEnv = Env & { HYPERDRIVE: Hyperdrive };
 const access = (_: unknown, users: string[]): Sql => [
-        USE_PG
-          ? `SELECT principal AS "user",'member' AS audience FROM members WHERE team='C' AND principal IN (SELECT jsonb_array_elements_text($1::jsonb))`
-          : `SELECT principal AS user,'member' AS audience FROM members WHERE team='C' AND principal IN (SELECT value FROM json_each(?))`,
-        JSON.stringify(users),
-      ];
+  USE_PG
+    ? `SELECT principal AS "user",'member' AS audience FROM members WHERE team='C' AND principal IN (SELECT jsonb_array_elements_text($1::jsonb))`
+    : `SELECT principal AS user,'member' AS audience FROM members WHERE team='C' AND principal IN (SELECT value FROM json_each(?))`,
+  JSON.stringify(users),
+];
 const app: App<TeamEnv> = {
   store: USE_PG ? (env) => neonStore(env.HYPERDRIVE) : undefined,
   rules: {

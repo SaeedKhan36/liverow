@@ -105,12 +105,21 @@ export function d1Store(binding: D1Database): Store {
       ).results;
     },
     async cleanup() {
-      for (const table of ["_sync_log", "_sync_mutation"])
-        await db
+      // Row IDs follow insertion order. Looking at the oldest row first keeps an idle sweep from scanning history.
+      for (const table of ["_sync_log", "_sync_mutation"]) {
+        const expired = "created_at<unixepoch()-604800";
+        const { results } = await db
           .prepare(
-            `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE created_at<unixepoch()-604800 LIMIT 500)`,
+            `SELECT 1 FROM (SELECT created_at FROM ${table} ORDER BY rowid LIMIT 1) WHERE ${expired}`,
           )
-          .run();
+          .all();
+        if (results.length)
+          await db
+            .prepare(
+              `DELETE FROM ${table} WHERE rowid IN (SELECT item FROM (SELECT rowid item,created_at FROM ${table} ORDER BY rowid LIMIT 500) WHERE ${expired})`,
+            )
+            .run();
+      }
     },
   };
 }

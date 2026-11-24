@@ -295,12 +295,10 @@ for (const dialect of ["d1", "postgres"])
       await direct("DELETE FROM members WHERE id=7");
       message = next();
       const ns = await runtime.getDurableObjectNamespace("ROOMS");
-      await ns
-        .get(ns.idFromName("team:43"))
-        .fetch("http://room/notify", {
-          method: "POST",
-          body: JSON.stringify({ topic: "team:43", version: 4 }),
-        });
+      await ns.get(ns.idFromName("team:43")).fetch("http://room/notify", {
+        method: "POST",
+        body: JSON.stringify({ topic: "team:43", version: 4 }),
+      });
       expect(await message).toMatchObject({ type: "denied" });
       expect(await closed).toBe(4003);
       expect((await post("read")).status).toBe(403);

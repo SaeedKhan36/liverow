@@ -12,7 +12,10 @@ export function postgresMigration(rules: Rules) {
  INSERT INTO _sync_meta VALUES (1,gen_random_uuid()::text,1) ON CONFLICT DO NOTHING;
  CREATE TABLE IF NOT EXISTS _sync_mutation(user_id text NOT NULL,mutation_id text NOT NULL,result jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(user_id,mutation_id));
  CREATE TABLE IF NOT EXISTS _sync_log(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,xact xid8 NOT NULL DEFAULT pg_current_xact_id(),topic text NOT NULL,version bigint NOT NULL,table_name text NOT NULL,row_id jsonb NOT NULL,op text NOT NULL,created_at timestamptz NOT NULL DEFAULT now());
- CREATE INDEX IF NOT EXISTS _sync_log_xact ON _sync_log(xact);`,
+ CREATE INDEX IF NOT EXISTS _sync_log_xact ON _sync_log(xact);
+ CREATE INDEX IF NOT EXISTS _sync_topic_pending ON _sync_topic(topic) WHERE version>acked;
+ CREATE INDEX IF NOT EXISTS _sync_log_created ON _sync_log(created_at);
+ CREATE INDEX IF NOT EXISTS _sync_mutation_created ON _sync_mutation(created_at);`,
   ];
   for (const [table, rule] of Object.entries(rules)) {
     const name =
@@ -66,6 +69,7 @@ export function neonStore(binding: { connectionString: string }): Store {
     }
   }
   async function transaction<T>(mode: string, run: (c: Client) => Promise<T>) {
+    // Writers to one topic conflict by design, so spread retries widely enough for a burst to drain.
     for (let attempt = 0; ; attempt++) {
       try {
         return await connected(async (c) => {
@@ -81,12 +85,12 @@ export function neonStore(binding: { connectionString: string }): Store {
         });
       } catch (e) {
         if (
-          attempt >= 4 ||
+          attempt >= 14 ||
           !["40P01", "40001"].includes((e as { code: string }).code)
         )
           throw e;
         await new Promise((r) =>
-          setTimeout(r, (5 + Math.random() * 20) * 2 ** attempt),
+          setTimeout(r, 5 + Math.random() * Math.min(500, 20 * 2 ** attempt)),
         );
       }
     }

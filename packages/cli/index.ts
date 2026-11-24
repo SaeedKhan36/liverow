@@ -50,7 +50,7 @@ function changes(rows: Trigger[]) {
 }
 const delta = changes(db.query(sql).all() as Trigger[]);
 const needsMeta = !db
-  .query("SELECT 1 FROM sqlite_schema WHERE name='_sync_meta'")
+  .query("SELECT 1 FROM sqlite_schema WHERE name='_sync_topic_pending'")
   .get();
 const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
 function wrangler(argv: string[], capture = false) {

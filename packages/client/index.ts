@@ -210,8 +210,7 @@ export function createClient(base = location.origin) {
           sub.timer = setTimeout(() => {
             if (sub.room === c && sub.view.status === "denied") send(c, sub);
           }, 30000);
-        }
-        else if (m.type === "error") {
+        } else if (m.type === "error") {
           if (m.retryable) ws.close();
           else update(sub, "error");
         }
@@ -254,8 +253,7 @@ export function createClient(base = location.origin) {
       if (status === 403 || status === 401) {
         update(e, "denied");
         e.timer = setTimeout(() => attach(e), 30000);
-      }
-      else if (status === 400) update(e, "error");
+      } else if (status === 400) update(e, "error");
       else {
         update(e, "reconnecting");
         e.timer = setTimeout(() => attach(e), 1500);
