@@ -1,0 +1,39 @@
+# Runbook
+
+## Deploy
+
+Provision a test Worker, D1 database, Durable Object namespace and any application buckets in the intended Cloudflare account after account and spend approval. Replace the samples’ placeholder D1 IDs. Set Worker secrets through Wrangler. Supply application authentication and database-backed access rules. The sample password login is for local demonstrations.
+
+1. Run type checking, both test suites and a local `liverow check`. Keep immutable SQL files in source control.
+2. Run `liverow deploy --plan` in the app directory. This reads remote migration history and trigger definitions, checks the applied prefix and builds the Worker locally. It prints the pending migrations.
+3. For upgrades, test the deployed Worker against a copy with each pending migration applied. Record verified files in `sync.compatibility.json` as a map from migration filename to its SHA-256 digest. An additive release can introduce a replacement column before a later release finishes moving readers and writers.
+4. Run `liverow deploy` and confirm the displayed target. CI requires `--yes`. A failed migration stops deployment. A failed Worker deployment leaves compatible migrations in place for the previously deployed Worker. Run a read, guarded write and two-viewer recovery smoke test on the approved deployment.
+5. For a Worker regression, restore the previous compatible Worker version using the account’s deployment history. Use a forward corrective migration for database changes. Review schema compatibility before rolling back.
+
+## Recovery and observability
+
+The minute handler pages through pending topics, isolates notification failures and removes up to 500 expired log and mutation records per table each run. Seven days is the retry retention window. The course Worker also claims and cleans unfinished uploads older than one day.
+
+Set `SYNC_METRICS=1` for structured snapshot logs with viewer counts, query groups and D1 rows read. Use Worker and Durable Object invocation errors, duration, active connections and resource usage from the target account. Configure alerts for a missed cron, rising error rates, or pending clocks persisting across several sweeps. Investigate a stale view using the following queries.
+
+```sql
+SELECT topic, version, acked FROM _sync_topic WHERE version > acked ORDER BY topic LIMIT 100;
+SELECT topic, version, table_name, op, created_at FROM _sync_log ORDER BY id DESC LIMIT 100;
+```
+
+For a restore, drain writes and connections, restore D1 at the chosen recovery point, rotate the epoch, reset handled clocks, and resume the Worker. Reconnecting browsers reload even if the restored versions are lower. Recover R2 objects separately and check published records against the bucket.
+
+```sql
+UPDATE _sync_meta SET epoch=lower(hex(randomblob(16))) WHERE singleton=1;
+UPDATE _sync_topic SET acked=0;
+```
+
+## Load rehearsal
+
+Use a dedicated shop database. The harness mutates order IDs 10000–10049, opens up to 1,000 sockets, runs three update waves per scenario, and reports observed delivery p95. Set `LIVEROW_EDITOR_PASSWORD` in the test process environment. Run `bun tests/load.ts http://127.0.0.1:8891` from the repository root against the local shop. Before a cloud run, approve the target account, resources and cost ceiling. Record geographic placement, load-generator location, p95, failures, D1 row counts and Durable Object active time. Exercise mass reconnection before making a production capacity claim.
+
+## PostgreSQL / Neon adapter
+
+Use `postgresMigration(rules)` from `@liverow/neon` to generate PostgreSQL tracking SQL after the application tables exist. Apply it in a migration transaction. Explicitly remove old triggers when dropping tracking for a table. Configure a Hyperdrive binding to Neon with query caching disabled and enable Worker Node.js compatibility. Supply `store: env => neonStore(env.HYPERDRIVE)` in your app. Use PostgreSQL positional parameters and PostgreSQL access queries. Workers, rooms, snapshots and clients use the same engine protocol.
+
+The adapter locks topic rows through commit, retries serialization failures and deadlocks, and reads access, data and clocks inside a repeatable-read transaction. The local contract suite exercises a real ephemeral PostgreSQL process. The supplied minute handler performs always-on checks. Decide before deploying whether continuous direct-SQL recovery warrants keeping the Neon database active. Only scheduling checks after recent engine writes changes the direct-SQL recovery guarantee.

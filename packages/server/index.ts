@@ -1,0 +1,428 @@
+import {
+  stable,
+  Failure,
+  type Store,
+  type Sql,
+  type Row,
+  type Rows,
+} from "@liverow/core";
+import { d1Store } from "@liverow/d1";
+export { Failure, type Sql } from "@liverow/core";
+export type Env = {
+  DB?: D1Database;
+  ROOMS: DurableObjectNamespace;
+  SYNC_SECRET: string;
+  SYNC_METRICS?: string;
+  SYNC_RATE_LIMIT?: {
+    limit(input: { key: string }): Promise<{ success: boolean }>;
+  };
+};
+export type User = { id: string; expires: number };
+type Schema<T> = { parse(v: unknown): T };
+type Query<T> = {
+  args: Schema<T>;
+  revision: string;
+  topic: (a: T) => string;
+  template: string;
+  reads: string[];
+  // Return user, audience, and optionally expires (Unix milliseconds) for each permitted viewer.
+  access: (args: T, users: string[]) => Sql;
+  audiences: Record<string, (args: T) => Sql | Sql[]>;
+  limit?: number;
+};
+type Mutation<T> = {
+  args: Schema<T>;
+  build: (
+    args: T,
+    user: User,
+  ) => { guards: Sql[]; writes: Sql[]; result: unknown };
+};
+export const liveQuery = <T>(q: Query<T>) => q;
+export const mutation = <T>(m: Mutation<T>) => m;
+export type App<E extends Env = Env> = {
+  store?: (env: E) => Store;
+  rules: Record<string, { topics: readonly string[] }>;
+  queries: Record<string, Query<any>>;
+  mutations: Record<string, Mutation<any>>;
+  authenticate: (r: Request, e: E) => Promise<User>;
+};
+export function storeFor<E extends Env>(app: App<E>, env: E): Store {
+  if (app.store) return app.store(env);
+  if (!env.DB) throw Error("Configure a database binding or store adapter");
+  return d1Store(env.DB);
+}
+const own = <T>(map: Record<string, T>, name: string) =>
+  Object.hasOwn(map, name) ? map[name] : undefined;
+function parse<T>(schema: Schema<T>, value: unknown) {
+  try {
+    return schema.parse(value);
+  } catch {
+    throw new Failure(400, "invalid_args");
+  }
+}
+export function queryInfo(app: App<any>, name: string, raw: unknown) {
+  const q = own(app.queries, name);
+  if (!q) throw new Failure(400, "unknown_query");
+  const args = parse(q.args, raw);
+  return { q, args, topic: q.topic(args) };
+}
+const deadline = (user: User, row?: Row) =>
+  Math.min(user.expires, Number(row?.expires ?? user.expires));
+async function permitted(
+  env: Env,
+  app: App<any>,
+  name: string,
+  raw: unknown,
+  user: User,
+) {
+  const { q, args, topic } = queryInfo(app, name, raw);
+  const { sets } = await storeFor(app, env).snapshot([
+    q.access(args, [user.id]),
+  ]);
+  const row = sets[0].results.find((r) => r.user === user.id);
+  if (
+    !row ||
+    !Object.hasOwn(q.audiences, String(row.audience)) ||
+    !(deadline(user, row) > Date.now())
+  )
+    throw new Failure(403, "denied");
+  return topic;
+}
+export type SubscriptionGroup = { name: string; raw: unknown; users: User[] };
+function prepareGroup(
+  db: Store,
+  app: App<any>,
+  { name, raw, users }: SubscriptionGroup,
+) {
+  const { q, args, topic } = queryInfo(app, name, raw);
+  const groups = Object.entries(q.audiences);
+  const limit = q.limit ?? 200;
+  const projections = groups.map(([, build]) => {
+    const query = build(args);
+    const batch =
+      typeof query[0] === "string" ? [query as Sql] : (query as Sql[]);
+    return batch.map((sql) => db.limited(sql, limit + 1));
+  });
+  const statements = [
+    db.clockStatement(topic),
+    q.access(args, [...new Set(users.map((u) => u.id))]),
+    ...projections.flat(),
+  ];
+  async function project([clock, access, ...sets]: Rows[]) {
+    const byUser = new Map(access.results.map((row) => [row.user, row]));
+    if (byUser.size !== access.results.length)
+      throw Error("Access query returned duplicate principals");
+    const audienceHashes = await Promise.all(
+      groups.map(async ([audience]) => {
+        const bytes = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(stable([name, args, q.revision, audience])),
+        );
+        return Array.from(new Uint8Array(bytes), (n) =>
+          n.toString(16).padStart(2, "0"),
+        ).join("");
+      }),
+    );
+    let offset = 0;
+    const payloads = projections.map((projection) => {
+      const rows = sets
+        .slice(offset, offset + projection.length)
+        .map((set) => set.results);
+      offset += projection.length;
+      const data = rows.length === 1 ? rows[0] : rows;
+      return {
+        data,
+        count: rows.reduce((n, part) => n + part.length, 0),
+        bytes: new TextEncoder().encode(JSON.stringify(data)).length,
+      };
+    });
+    return users.map((user) => {
+      const rule = byUser.get(user.id),
+        i = groups.findIndex(([key]) => key === rule?.audience);
+      const expires = deadline(user, rule);
+      if (!Number.isFinite(expires) || expires <= Date.now() || i < 0)
+        return null;
+      const { data, bytes, count } = payloads[i];
+      if (count > limit || bytes > 262144)
+        return new Failure(413, "result_limit");
+      return {
+        version: Number(clock.results[0].version),
+        epoch: String(clock.results[0].epoch),
+        expires,
+        data,
+        queryHash: audienceHashes[i],
+      };
+    });
+  }
+  return { statements, project };
+}
+export async function readGroups(
+  env: Env,
+  app: App<any>,
+  groups: SubscriptionGroup[],
+) {
+  if (!groups.length) return [];
+  const db = storeFor(app, env);
+  const plans = groups.map((g) => prepareGroup(db, app, g));
+  const { sets: rows, rowsRead } = await db.snapshot(
+    plans.flatMap((p) => p.statements),
+  );
+  if (env.SYNC_METRICS === "1")
+    console.log(
+      JSON.stringify({
+        event: "sync.read",
+        groups: plans.length,
+        viewers: groups.reduce((n, g) => n + g.users.length, 0),
+        rowsRead,
+      }),
+    );
+  let offset = 0;
+  return Promise.all(
+    plans.map((plan) => {
+      const start = offset;
+      offset += plan.statements.length;
+      return plan.project(rows.slice(start, offset));
+    }),
+  );
+}
+async function write(
+  env: Env,
+  app: App<any>,
+  body: any,
+  user: User,
+  ctx: ExecutionContext,
+) {
+  const m = own(app.mutations, body.name);
+  if (
+    !m ||
+    typeof body.mutationId !== "string" ||
+    !body.mutationId.length ||
+    body.mutationId.length > 128
+  )
+    throw new Failure(400, "invalid_mutation");
+  const args = parse(m.args, body.args),
+    id = body.mutationId;
+  const { guards, writes, result } = m.build(args, user);
+  const saved = await storeFor(app, env).commit({
+    user: user.id,
+    id,
+    expires: user.expires,
+    guards,
+    writes,
+    result,
+    fingerprint: stable([body.name, args]),
+  });
+  ctx.waitUntil(
+    Promise.all(
+      saved.changes.map((row) => notify(env, row.topic, row.version)),
+    ),
+  );
+  return saved.result;
+}
+async function notify(env: Env, topic: string, version: number) {
+  const res = await env.ROOMS.get(env.ROOMS.idFromName(topic)).fetch(
+    "https://room/notify",
+    { method: "POST", body: JSON.stringify({ topic, version }) },
+  );
+  if (!res.ok) throw Error("Room notification failed");
+}
+const enc = new TextEncoder();
+const base = (b: Uint8Array) =>
+  btoa(String.fromCharCode(...b))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+const unbase = (s: string) =>
+  Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), (c) =>
+    c.charCodeAt(0),
+  );
+async function key(secret: string) {
+  if (!secret || secret.length < 32) throw Error("Configure SYNC_SECRET");
+  return crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign", "verify"],
+  );
+}
+export function engine<E extends Env>(app: App<E>) {
+  const shape = (template: string) =>
+    template
+      .split(":")
+      .map((segment) => (/^\{[^{}]+\}$/.test(segment) ? "{}" : segment))
+      .join(":");
+  for (const [name, q] of Object.entries(app.queries)) {
+    if (
+      !q.reads.length ||
+      !Object.keys(q.audiences).length ||
+      !q.revision ||
+      !Number.isSafeInteger(q.limit ?? 200) ||
+      (q.limit ?? 200) < 1
+    )
+      throw Error("Invalid live query " + name);
+    for (const table of q.reads)
+      if (!app.rules[table]?.topics.some((t) => shape(t) === shape(q.template)))
+        throw Error("Missing topic rule for " + name + " on " + table);
+  }
+  return {
+    async fetch(r: Request, env: E, ctx: ExecutionContext) {
+      try {
+        const url = new URL(r.url),
+          path = url.pathname;
+        if (
+          env.SYNC_RATE_LIMIT &&
+          !(
+            await env.SYNC_RATE_LIMIT.limit({
+              key: r.headers.get("CF-Connecting-IP") ?? "local",
+            })
+          ).success
+        )
+          throw new Failure(429, "rate_limit");
+        if (r.headers.has("Origin") && r.headers.get("Origin") !== url.origin)
+          throw new Failure(403, "wrong_origin");
+        if (path === "/sync/socket") {
+          if (
+            r.headers.get("Origin") !== url.origin ||
+            r.headers.get("Upgrade")?.toLowerCase() !== "websocket"
+          )
+            throw new Failure(403, "invalid_upgrade");
+          const token = r.headers.get("Sec-WebSocket-Protocol") ?? "",
+            [payload, sig, ...rest] = token.split(".");
+          try {
+            if (
+              rest.length ||
+              !(await crypto.subtle.verify(
+                "HMAC",
+                await key(env.SYNC_SECRET),
+                unbase(sig),
+                enc.encode(payload),
+              ))
+            )
+              throw Error();
+            const ticket = JSON.parse(
+              new TextDecoder().decode(unbase(payload)),
+            );
+            if (ticket.until <= Date.now() || ticket.origin !== url.origin)
+              throw Error();
+            return env.ROOMS.get(env.ROOMS.idFromName(ticket.topic)).fetch(
+              "https://room/connect",
+              {
+                headers: {
+                  Upgrade: "websocket",
+                  "Sec-WebSocket-Protocol": token,
+                  "X-Session": JSON.stringify(ticket),
+                },
+              },
+            );
+          } catch {
+            throw new Failure(403, "invalid_ticket");
+          }
+        }
+        if (
+          r.method !== "POST" ||
+          !r.headers.get("content-type")?.startsWith("application/json")
+        )
+          throw new Failure(400, "expected_json_post");
+        const reader = r.body?.getReader();
+        let bytes = 0,
+          raw = "";
+        const decoder = new TextDecoder();
+        if (reader)
+          while (true) {
+            const part = await reader.read();
+            if (part.done) break;
+            bytes += part.value.length;
+            if (bytes > 16384) {
+              await reader.cancel();
+              throw new Failure(413, "body_limit");
+            }
+            raw += decoder.decode(part.value, { stream: true });
+          }
+        let body;
+        try {
+          body = JSON.parse(raw + decoder.decode());
+          if (!body || typeof body !== "object") throw Error();
+        } catch {
+          throw new Failure(400, "invalid_json");
+        }
+        const user = await app.authenticate(r, env);
+        if (
+          !user.id ||
+          !Number.isFinite(user.expires) ||
+          user.expires <= Date.now()
+        )
+          throw new Failure(403, "expired");
+        let result: unknown;
+        if (path === "/sync/mutate")
+          result = await write(env, app, body, user, ctx);
+        else if (path === "/sync/read") {
+          const [[snap]] = await readGroups(env, app, [
+            { name: body.name, raw: body.args, users: [user] },
+          ]);
+          if (!snap) throw new Failure(403, "denied");
+          if (snap instanceof Failure) throw snap;
+          result = snap;
+        } else if (path === "/sync/ticket") {
+          // Strangers must not be able to occupy a private room's connection slots.
+          const topic = await permitted(env, app, body.name, body.args, user);
+          const payload = base(
+            enc.encode(
+              JSON.stringify({
+                user,
+                topic,
+                origin: url.origin,
+                until: Math.min(user.expires, Date.now() + 60000),
+              }),
+            ),
+          );
+          result = {
+            topic,
+            ticket:
+              payload +
+              "." +
+              base(
+                new Uint8Array(
+                  await crypto.subtle.sign(
+                    "HMAC",
+                    await key(env.SYNC_SECRET),
+                    enc.encode(payload),
+                  ),
+                ),
+              ),
+          };
+        } else throw new Failure(404, "unknown_route");
+        return Response.json(result, {
+          headers: { "Cache-Control": "no-store" },
+        });
+      } catch (e) {
+        if (!(e instanceof Failure)) console.error(e);
+        return Response.json(
+          { error: e instanceof Failure ? e.message : "internal_error" },
+          {
+            status: e instanceof Failure ? e.status : 500,
+            headers: { "Cache-Control": "no-store" },
+          },
+        );
+      }
+    },
+    async scheduled(_: ScheduledController, env: E) {
+      const db = storeFor(app, env);
+      let after: string | null = null;
+      while (true) {
+        const results = await db.pending(after);
+        if (!results.length) break;
+        await Promise.allSettled(
+          results.map((r) => notify(env, r.topic, r.version)),
+        ).then((items) =>
+          items.forEach((i) => {
+            if (i.status === "rejected") console.error(i.reason);
+          }),
+        );
+        after = results.at(-1)!.topic;
+      }
+      await db.cleanup();
+    },
+  };
+}
+export { makeRoom } from "./room";

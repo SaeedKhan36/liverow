@@ -1,0 +1,14 @@
+{
+  "name": "example-courses",
+  "private": true,
+  "dependencies": {
+    "@liverow/d1": "workspace:*",
+    "@liverow/core": "workspace:*",
+    "@liverow/server": "workspace:*",
+    "@liverow/client": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "dev": "bun ../shared/dev.ts && bun ../../packages/cli/index.ts dev"
+  }
+}

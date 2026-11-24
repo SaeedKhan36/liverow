@@ -1,0 +1,3 @@
+CREATE TABLE courses(id TEXT PRIMARY KEY, title TEXT);
+CREATE TABLE lectures(id TEXT PRIMARY KEY, course_id TEXT REFERENCES courses(id) ON DELETE CASCADE, title TEXT);
+CREATE TABLE enrollments(id TEXT PRIMARY KEY, course_id TEXT REFERENCES courses(id) ON DELETE CASCADE, user_id TEXT);

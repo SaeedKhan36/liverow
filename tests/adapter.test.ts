@@ -1,0 +1,312 @@
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import EmbeddedPostgres from "embedded-postgres";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createServer } from "node:net";
+import { d1Store, metadata, triggers } from "../packages/d1";
+import { neonStore, postgresMigration } from "../packages/neon";
+import type { Store, Sql, Commit } from "../packages/core";
+const rules = {
+  tasks: { key: "id", topics: ["team:{team}"] },
+  members: { key: "id", topics: ["team:{team}"] },
+};
+for (const dialect of ["d1", "postgres"])
+  describe(dialect + " store contract", () => {
+    let runtime: Miniflare;
+    function worker(connectionString?: string) {
+      const dir = mkdtempSync(join(tmpdir(), "liverow-bundle-"));
+      try {
+        execFileSync(
+          "wrangler",
+          [
+            "deploy",
+            "--dry-run",
+            "--config",
+            "tests/fixtures/wrangler.json",
+            "--outdir",
+            dir,
+            "--define",
+            "USE_PG:" + String(pg),
+          ],
+          { stdio: "pipe" },
+        );
+        const script = readFileSync(join(dir, "teams.js"), "utf8");
+        return new Miniflare(
+          convertV4MiniflareOptions({
+            name: "teams",
+            modules: true,
+            script,
+            compatibilityDate: "2026-01-01",
+            compatibilityFlags: ["nodejs_compat"],
+            d1Databases: ["DB"],
+            hyperdrives: connectionString
+              ? { HYPERDRIVE: connectionString }
+              : {},
+            durableObjects: {
+              ROOMS: { className: "SyncRoom", useSQLite: true },
+            },
+            bindings: { SYNC_SECRET: crypto.randomUUID() },
+          }),
+        );
+      } finally {
+        rmSync(dir, { force: true, recursive: true });
+      }
+    }
+    let store: Store,
+      stop: () => Promise<void>,
+      direct: (sql: string) => Promise<unknown>;
+    const pg = dialect === "postgres",
+      bind = (n: number) => (pg ? "$" + n : "?");
+    const topic = "team:41";
+    function commit(id: string, writes: Sql[], guards: Sql[] = []): Commit {
+      return {
+        id,
+        user: "author",
+        expires: Date.now() + 60000,
+        guards,
+        writes,
+        result: { id },
+        fingerprint: JSON.stringify(writes),
+      };
+    }
+    beforeAll(async () => {
+      const tables = [
+        "CREATE TABLE tasks(id integer PRIMARY KEY,team text NOT NULL,title text NOT NULL)",
+        "CREATE TABLE members(id integer PRIMARY KEY,team text NOT NULL,principal text NOT NULL)",
+        "CREATE TABLE fragile(id integer PRIMARY KEY,team text NOT NULL)",
+      ];
+      if (pg) {
+        const dir = mkdtempSync(join(tmpdir(), "liverow-postgres-"));
+        const sock = createServer();
+        await new Promise<void>((r) => sock.listen(0, "127.0.0.1", r));
+        const port = (sock.address() as { port: number }).port;
+        await new Promise<void>((r) => sock.close(() => r()));
+        const embedded = new EmbeddedPostgres({
+          databaseDir: dir,
+          user: "postgres",
+          password: "local-test",
+          port,
+          persistent: false,
+          autoRehydrateSymlinks: true,
+          onLog: () => {},
+          onError: () => {},
+        });
+        await embedded.initialise();
+        await embedded.start();
+        const c = embedded.getPgClient();
+        await c.connect();
+        direct = (sql) => c.query(sql);
+        stop = async () => {
+          await runtime?.dispose();
+          await c.end();
+          await embedded.stop();
+          rmSync(dir, { recursive: true, force: true });
+        };
+        for (const sql of tables) await direct(sql);
+        await direct(postgresMigration(rules));
+        runtime = worker(
+          `postgresql://postgres:local-test@127.0.0.1:${port}/postgres`,
+        );
+        store = neonStore({
+          connectionString: `postgresql://postgres:local-test@127.0.0.1:${port}/postgres`,
+        });
+      } else {
+        const mf = (runtime = worker());
+        stop = () => mf.dispose();
+        const db = await mf.getD1Database("DB");
+        direct = (s) => db.prepare(s).run();
+        for (const sql of [
+          ...tables,
+          ...metadata.split(";").filter((s) => s.trim()),
+          ...triggers(rules).values(),
+        ])
+          await direct(sql);
+        store = d1Store(db as unknown as D1Database);
+      }
+    }, 45000);
+    afterAll(async () => stop?.());
+    test("concurrent retry, guarded rollback, and recovery of direct writes", async () => {
+      const m = commit("one", [["INSERT INTO tasks VALUES(1,'A','Task')"]]);
+      const outcomes = await Promise.all(
+        Array.from({ length: 10 }, () => store.commit(m)),
+      );
+      expect(outcomes.flatMap((o) => o.changes)).toEqual([
+        { topic, version: 1 },
+      ]);
+      const permission: Sql = [
+        `SELECT EXISTS(SELECT 1 FROM members WHERE team=${bind(1)} AND principal=${bind(2)})`,
+        "A",
+        "author",
+      ];
+      const change = commit(
+        "edit",
+        [["UPDATE tasks SET title='Final' WHERE id=1"]],
+        [permission],
+      );
+      await expect(store.commit(change)).rejects.toThrow("denied");
+      expect((await store.clock(topic))?.version).toBe(1);
+      await direct("INSERT INTO members VALUES(1,'A','author')");
+      await store.commit(change);
+      const { sets } = await store.snapshot([
+        store.clockStatement(topic),
+        permission,
+        store.limited(["SELECT title FROM tasks"], 1),
+      ]);
+      expect(Number(sets[0].results[0].version)).toBe(3);
+      expect(sets[2].results).toEqual([{ title: "Final" }]);
+      expect(await store.pending("")).toEqual([{ topic, version: 3 }]);
+      const epoch = String(sets[0].results[0].epoch);
+      await store.acknowledge(topic, epoch, 3);
+      await direct("DELETE FROM members WHERE id=1");
+      await expect(store.commit({ ...change, id: "removed" })).rejects.toThrow(
+        "denied",
+      );
+      expect(await store.pending("")).toEqual([{ topic, version: 4 }]);
+      await direct("UPDATE tasks SET team='B' WHERE id=1");
+      expect(await store.pending("")).toEqual([
+        { topic, version: 5 },
+        { topic: "team:42", version: 1 },
+      ]);
+      await direct("UPDATE _sync_meta SET epoch='restored'");
+      await store.acknowledge(topic, epoch, 5);
+      expect((await store.clock(topic))?.acked).toBe(3);
+    });
+    test("concurrent writers to one topic all commit in order", async () => {
+      const outcomes = await Promise.all(
+        Array.from({ length: 20 }, (_, i) =>
+          store.commit(
+            commit("hot" + i, [
+              [`INSERT INTO tasks VALUES(${100 + i},'H','Hot')`],
+            ]),
+          ),
+        ),
+      );
+      expect(
+        outcomes
+          .flatMap((o) => o.changes.map((c) => c.version))
+          .sort((a, b) => a - b),
+      ).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+    }, 30000);
+    test("room rechecks team membership after hibernation and denies a revoked reader", async () => {
+      await direct("INSERT INTO tasks VALUES(7,'C','Private task')");
+      await direct("INSERT INTO members VALUES(7,'C','reader')");
+      const origin = "http://localhost";
+      const post = (path: string) =>
+        runtime.dispatchFetch(origin + "/sync/" + path, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "team", args: {} }),
+        });
+      const ticket = (await (await post("ticket")).json()) as {
+        ticket: string;
+      };
+      const ws = (
+        await runtime.dispatchFetch(origin + "/sync/socket", {
+          headers: {
+            Origin: origin,
+            Upgrade: "websocket",
+            "Sec-WebSocket-Protocol": ticket.ticket,
+          },
+        })
+      ).webSocket!;
+      ws.accept();
+      const closed = new Promise<number>((resolve) =>
+        ws.addEventListener("close", (e) => resolve(e.code), { once: true }),
+      );
+      const heartbeat = new Promise<string>((resolve) =>
+        ws.addEventListener("message", (e) => resolve(String(e.data)), {
+          once: true,
+        }),
+      );
+      ws.send("ping");
+      expect(await heartbeat).toBe("pong");
+      const next = () =>
+        new Promise<any>((resolve) =>
+          ws.addEventListener(
+            "message",
+            (e) => resolve(JSON.parse(String(e.data))),
+            { once: true },
+          ),
+        );
+      let message = next();
+      ws.send(
+        JSON.stringify({
+          v: 1,
+          subId: "team",
+          type: "subscribe",
+          query: "team",
+          args: {},
+        }),
+      );
+      expect(await message).toMatchObject({
+        type: "result",
+        data: [{ title: "Private task" }],
+      });
+      // A query that fails in SQL must not hold back the healthy one in the same room.
+      message = next();
+      ws.send(
+        JSON.stringify({
+          v: 1,
+          subId: "bad",
+          type: "subscribe",
+          query: "broken",
+          args: {},
+        }),
+      );
+      expect(await message).toMatchObject({
+        subId: "bad",
+        type: "result",
+      });
+      await direct("DROP TABLE fragile");
+      const both: any[] = [];
+      const collected = new Promise<void>((resolve) =>
+        ws.addEventListener("message", function listen(e) {
+          both.push(JSON.parse(String(e.data)));
+          if (both.length < 2) return;
+          ws.removeEventListener("message", listen as any);
+          resolve();
+        }),
+      );
+      await direct("UPDATE tasks SET title='Healthy' WHERE id=7");
+      const rooms = await runtime.getDurableObjectNamespace("ROOMS");
+      await rooms.get(rooms.idFromName("team:43")).fetch("http://room/notify", {
+        method: "POST",
+        body: JSON.stringify({ topic: "team:43", version: 3 }),
+      });
+      await collected;
+      expect(both.find((m) => m.subId === "team")).toMatchObject({
+        type: "result",
+        data: [{ title: "Healthy" }],
+      });
+      expect(both.find((m) => m.subId === "bad")).toMatchObject({
+        type: "error",
+        retryable: true,
+      });
+      expect(await store.pending("team:42")).not.toContainEqual(
+        expect.objectContaining({ topic: "team:43" }),
+      );
+      await runtime.unsafeEvictDurableObject("teams", "SyncRoom", {
+        name: "team:43",
+        webSockets: "hibernate",
+      });
+      await direct("DELETE FROM members WHERE id=7");
+      message = next();
+      const ns = await runtime.getDurableObjectNamespace("ROOMS");
+      await ns
+        .get(ns.idFromName("team:43"))
+        .fetch("http://room/notify", {
+          method: "POST",
+          body: JSON.stringify({ topic: "team:43", version: 4 }),
+        });
+      expect(await message).toMatchObject({ type: "denied" });
+      expect(await closed).toBe(4003);
+      expect((await post("read")).status).toBe(403);
+      expect((await post("ticket")).status).toBe(403);
+      await direct("INSERT INTO members VALUES(7,'C','reader')");
+      expect((await post("ticket")).status).toBe(200);
+      ws.close();
+    }, 30000);
+  });

@@ -1,0 +1,1 @@
+{"name":"example-shared","private":true,"dependencies":{"@liverow/client":"workspace:*","@liverow/server":"workspace:*"}}

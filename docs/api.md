@@ -1,0 +1,42 @@
+# SDK reference
+
+## Storage
+
+`defineSync` accepts a map from table names to primary keys and topic templates. Text and integer keys and ordered composite primary keys are supported. A placeholder occupies a complete colon-separated segment. Its UTF-8 text representation is encoded as uppercase hexadecimal. A null placeholder suppresses that topic. Use `topicKey(value)` from the core package to construct matching names on the server.
+
+Generated insert, update and delete triggers advance each distinct affected topic once per row operation. A same-primary-key replacement also invalidates the displaced row’s topics. Use an upsert when other unique constraints could be involved. Application migrations and generated migrations are append-only. The retained topic clock drives reconnection independently of log retention.
+
+## Server
+
+Register queries and mutations by name on an `App`. Export `engine(app)` as the Worker and a class extending `makeRoom(app)` as the Durable Object. Bind `DB`, `ROOMS`, and a secret `SYNC_SECRET` of at least 32 characters. Set the minute cron trigger.
+
+- `authenticate(request, env)` returns a trusted principal ID and a finite session expiry in Unix milliseconds. Use a distinct guest ID for public reads. Give independently writing guests distinct identities for mutation deduplication.
+- `liveQuery` takes an argument parser, topic function, template, declared tables, query revision, access SQL, named audience projections and an optional limit. Include tables consulted by access SQL in `reads`.
+- SQL statements are tuples containing SQL followed by bound values. Access SQL receives the validated args and distinct connected principal IDs. It returns at most one row per principal with columns `user`, `audience` and optional `expires` in Unix milliseconds. A missing row denies access. Put time-dependent membership expiry in this row so the room can arm its alarm.
+- Each audience builds a fixed statement or batch. A single statement returns rows. Multiple statements return one row array per statement. The default total row limit is 200 and the serialized data limit is 256 KiB. Add a deterministic order and cursor for pagination. Bump `revision` when query semantics or fields change.
+- `mutation` validates args and builds guards, writes and a JSON result. Generate IDs during the build. A guard is a single SQL scalar predicate such as `SELECT EXISTS(...)`. Session expiry, guards, writes and the mutation record share a transaction. Supply the same mutation ID when retrying the same operation. A reused ID with different inputs returns 409.
+- `POST /sync/read` and `POST /sync/ticket` accept JSON with `name` and `args`. `POST /sync/mutate` additionally requires `mutationId`. A ticket is issued only when the query's access rule permits the caller. Tickets bind a session, topic, origin and short connection deadline. The browser passes the ticket in the WebSocket subprotocol.
+- Reads, access and audience results use one primary snapshot. For each distinct query and arguments combination, the room evaluates each declared audience once. Rooms read up to 20 combinations per batch. If one query fails in SQL, its viewers receive a retryable error and the rest of the room still updates. If the database is unavailable, the topic stays pending for the minute check. Define a per-principal topic or query when users have different projections.
+
+## Browser and React
+
+`createClient()` uses the page origin. `watch(name, args, callback)` returns an unsubscribe function. `get(name, args)` returns a stable snapshot for external-store subscriptions. `mutate(name, args, mutationId?)` issues a normal HTTP write. The client keeps subscriptions in memory, shares sockets by topic, retries with jitter, and switches to 15-second HTTP reads after repeated socket failures.
+
+```tsx
+import { createClient } from "@liverow/client";
+import { createLiveQueryHook } from "@liverow/react";
+
+const useLiveQuery = createLiveQueryHook(createClient());
+function Inventory() {
+  const { status, data } = useLiveQuery("inventory", {});
+  return <output>{status} {JSON.stringify(data)}</output>;
+}
+```
+
+Protocol version 1 carries full results. Cached versions apply within an epoch, query revision and audience. Access denial clears the result. A denied view stays `denied` and asks again about every 30 seconds, so it recovers without a reload when access is granted. The client sends a `ping` every 20 seconds and replaces a connection that does not answer by the next one. The runtime answers without waking a hibernating room. Session and membership deadlines also expire cached data while disconnected.
+
+## Upgrade rules
+
+LiveRow uses the `@liverow` package names and the MIT license. Keep the workspace packages on the same prerelease version during local testing. Keep published query names stable while older clients are connected. Change a query’s revision when its code changes and append migrations for trigger changes. Protocol 1 is the initial protocol. When introducing protocol 2, keep protocol 1 on the server throughout the client rollout, run both generations against the same database, and retire the older protocol in a documented breaking release.
+
+Before publishing, validate each package tarball in a fresh project, run the guide with a developer unfamiliar with the repository, and set up a maintained security contact. GitHub and npm publication require separate approval.

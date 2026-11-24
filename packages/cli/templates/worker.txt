@@ -1,0 +1,22 @@
+import { engine, makeRoom, liveQuery } from "@liverow/server";
+import type { App, Env } from "@liverow/server";
+import rules from "./sync.config";
+
+const app: App = {
+  rules,
+  authenticate: async () => ({ id: "guest", expires: Date.now() + 3600000 }),
+  queries: {
+    tasks: liveQuery({
+      args: { parse(value) {
+        if (!value || typeof value !== "object" || Object.keys(value).length) throw Error("Expected {}");
+        return {};
+      } },
+      revision: "1", template: "board", topic: () => "board", reads: ["tasks"],
+      access: (_, users) => ["SELECT value user,'public' audience FROM json_each(?)", JSON.stringify(users)],
+      audiences: { public: () => ["SELECT id,title FROM tasks ORDER BY id LIMIT 100"] }
+    })
+  },
+  mutations: {}
+};
+export class SyncRoom extends makeRoom(app) {}
+export default engine(app);

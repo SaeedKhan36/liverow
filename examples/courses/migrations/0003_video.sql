@@ -1,0 +1,1 @@
+CREATE TABLE videos(id TEXT PRIMARY KEY REFERENCES lectures(id) ON DELETE CASCADE, course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE, state TEXT NOT NULL CHECK(state IN ('draft','ready','published','deleting')), created_at INTEGER NOT NULL DEFAULT(unixepoch()));

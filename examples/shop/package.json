@@ -1,0 +1,17 @@
+{
+  "name": "example-shop",
+  "private": true,
+  "dependencies": {
+    "@liverow/client": "workspace:*",
+    "@liverow/core": "workspace:*",
+    "@liverow/d1": "workspace:*",
+    "@liverow/react": "workspace:*",
+    "@liverow/server": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "dev": "bun ../shared/dev.ts && bun ../../packages/cli/index.ts dev"
+  }
+}

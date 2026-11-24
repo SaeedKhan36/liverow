@@ -1,0 +1,17 @@
+{
+  "name": "@liverow/cli",
+  "type": "module",
+  "bin": {
+    "liverow": "./index.ts"
+  },
+  "dependencies": {
+    "@liverow/d1": "workspace:*"
+  },
+  "version": "0.1.0-alpha.0",
+  "license": "MIT",
+  "files": [
+    "*.ts",
+    "LICENSE",
+    "templates"
+  ]
+}
