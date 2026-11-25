@@ -8,7 +8,24 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { triggers, metadata, ident, segments, type Rules } from "@liverow/d1";
 
+// One plain line for people. LIVEROW_DEBUG=1 adds the details for a bug report.
+process.on("uncaughtException", (error: Error) => {
+  console.error("liverow: " + error.message);
+  if (process.env.LIVEROW_DEBUG) console.error(error);
+  process.exit(1);
+});
 const [command, ...args] = process.argv.slice(2);
+if (!command || ["help", "--help", "-h"].includes(command)) {
+  console.log(`liverow init       create an app, or add files to one
+liverow generate   write tracking migrations from sync.config.ts
+liverow check      compare rules, migrations and the database (--remote reads the deployed one)
+liverow dev        run locally and watch for changes
+liverow deploy     check, show the plan, ask, then migrate and deploy (--plan stops before, --yes skips asking)
+liverow status     list topics waiting for viewers (--remote)
+liverow restore    return D1 to --timestamp or --bookmark and tell viewers
+Add --project <folder> to run elsewhere.`);
+  process.exit(command ? 0 : 1);
+}
 const project = args.indexOf("--project");
 if (project >= 0) process.chdir(args[project + 1]);
 if (command === "init") {
@@ -16,6 +33,10 @@ if (command === "init") {
   process.exit(0);
 }
 // Bundled first, so the config can be TypeScript and import packages on any supported Node.js.
+if (!existsSync("sync.config.ts"))
+  throw Error(
+    "No sync.config.ts here. Run liverow init, or add --project <folder>",
+  );
 const bundled = await build({
   absWorkingDir: process.cwd(),
   entryPoints: ["sync.config.ts"],

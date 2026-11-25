@@ -64,6 +64,17 @@ try {
   run(app, npx, "liverow", "generate");
   run(app, npx, "wrangler", "d1", "migrations", "apply", "DB", "--local");
   run(app, npx, "liverow", "check");
+  // Mistakes are explained in one line, not a stack.
+  const wrong = Bun.spawnSync([npx, "liverow", "nonsense"], {
+    cwd: app,
+    env: { ...process.env, PATH: path.join(":") },
+    stderr: "pipe",
+  });
+  if (
+    wrong.exitCode !== 1 ||
+    !/^liverow: Expected init.*\n$/.test(String(wrong.stderr))
+  )
+    throw Error("Unclear error: " + wrong.stderr);
   if (!run(app, npx, "liverow", "status").includes("Pending topics 0"))
     throw Error("Unexpected status");
   run(
