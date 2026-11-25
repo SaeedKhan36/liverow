@@ -609,6 +609,31 @@ for (const dialect of ["d1", "postgres"])
           ),
         ).rejects.toMatchObject({ status: 403 });
       expect((await store.clock(topic))?.version).toBe(before);
+      // Writes after a refused guard do not run, so their own errors cannot hide the refusal.
+      await expect(
+        store.commit(
+          commit(
+            "refused-error",
+            [["INSERT INTO missing_table VALUES(1)"]],
+            [[pg ? "SELECT false" : "SELECT 0"]],
+          ),
+        ),
+      ).rejects.toMatchObject({ status: 403 });
+      if (pg) {
+        await direct("CREATE SEQUENCE ran");
+        const touch = (id: string, guard: string) =>
+          store.commit(commit(id, [["SELECT nextval('ran')"]], [[guard]]));
+        await touch("allowed", "SELECT true");
+        await expect(touch("refused", "SELECT false")).rejects.toMatchObject({
+          status: 403,
+        });
+        // A repeat does not run its writes either.
+        await touch("allowed", "SELECT true");
+        expect(
+          (await store.snapshot([["SELECT last_value FROM ran"]])).sets[0]
+            .results,
+        ).toEqual([{ last_value: "1" }]);
+      }
       // The same ID is free to succeed later, so nothing was recorded.
       const ok = commit("refused0", [
         ["INSERT INTO tasks VALUES(951,'W','Yes')"],

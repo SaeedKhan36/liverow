@@ -1,4 +1,4 @@
-import { Client } from "pg";
+import { Client, type ClientConfig, type QueryResult } from "pg";
 import { createHash } from "node:crypto";
 import { Failure, type Store, type Sql, type Change } from "@liverow/core";
 import { ident, segments, type Rules } from "@liverow/d1";
@@ -58,6 +58,12 @@ export function postgresMigration(rules: Rules) {
   return statements.join("\n");
 }
 
+const refused = "liverow_guard_refused";
+type Outcome = PromiseSettledResult<QueryResult>;
+function rows(outcome: Outcome) {
+  if (outcome.status === "rejected") throw outcome.reason;
+  return outcome.value.rows as Record<string, unknown>[];
+}
 export function neonStore(binding: { connectionString: string }): Store {
   async function connected<T>(run: (c: Client) => Promise<T>) {
     const c = new Client({
@@ -65,7 +71,9 @@ export function neonStore(binding: { connectionString: string }): Store {
       // Fail a stuck connection or query, so the caller can retry. Saves are safe to repeat.
       connectionTimeoutMillis: 10000,
       query_timeout: 30000,
-    });
+      // Statements that do not depend on each other's results share one round trip.
+      pipeline: true,
+    } as ClientConfig);
     // A connection lost between queries is reported here. The next query then fails normally.
     c.on("error", () => {});
     try {
@@ -76,17 +84,32 @@ export function neonStore(binding: { connectionString: string }): Store {
       void c.end().catch(() => {});
     }
   }
-  async function transaction<T>(mode: string, run: (c: Client) => Promise<T>) {
+  // Runs the statements together in one transaction, then lets settle() decide on the outcome.
+  // Nothing is committed until it returns.
+  async function transaction<T>(
+    mode: string,
+    statements: Sql[],
+    settle: (c: Client, results: Outcome[]) => Promise<T> | T,
+  ) {
     return connected(async (c) => {
       for (let attempt = 0; ; attempt++) {
         try {
-          await c.query("BEGIN " + mode);
           // Writers that already collided take turns, or a burst on one topic would keep colliding.
           // LOCK TABLE runs before the snapshot is taken, so the turn starts from fresh data.
           // Readers are not blocked, and the engine never writes this table.
-          if (attempt && !mode.includes("READ ONLY"))
-            await c.query("LOCK TABLE _sync_meta IN EXCLUSIVE MODE");
-          const value = await run(c);
+          const turn: Sql[] =
+            attempt && !mode.includes("READ ONLY")
+              ? [["LOCK TABLE _sync_meta IN EXCLUSIVE MODE"]]
+              : [];
+          const opening: Sql[] = [["BEGIN " + mode], ...turn];
+          const outcomes = await Promise.allSettled(
+            [...opening, ...statements].map(([sql, ...params]) =>
+              c.query(sql, params),
+            ),
+          );
+          // After one failure PostgreSQL refuses the rest, so the earliest error is the real one.
+          outcomes.slice(0, opening.length).forEach(rows);
+          const value = await settle(c, outcomes.slice(opening.length));
           await c.query("COMMIT");
           return value;
         } catch (e) {
@@ -102,7 +125,6 @@ export function neonStore(binding: { connectionString: string }): Store {
       }
     });
   }
-  const run = (c: Client, [sql, ...params]: Sql) => c.query(sql, params);
   return {
     clockStatement: (topic) => [
       "SELECT epoch,COALESCE((SELECT version FROM _sync_topic WHERE topic=$1),0) version FROM _sync_meta",
@@ -114,55 +136,69 @@ export function neonStore(binding: { connectionString: string }): Store {
       limit,
     ],
     snapshot: (statements) =>
-      transaction("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (c) => {
-        const sets = [];
-        for (const s of statements)
-          sets.push({ results: (await run(c, s)).rows });
-        return { sets };
-      }),
-    commit: (input) =>
-      transaction("ISOLATION LEVEL SERIALIZABLE", async (c) => {
-        const values = [input.user, input.id];
-        const { rowCount } = await c.query(
-          "INSERT INTO _sync_mutation(user_id,mutation_id,result) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+      transaction(
+        "ISOLATION LEVEL REPEATABLE READ READ ONLY",
+        statements,
+        (_, results) => ({ sets: results.map((r) => ({ results: rows(r) })) }),
+      ),
+    commit: (input) => {
+      const key = [input.user, input.id];
+      const record = JSON.stringify({
+        fingerprint: input.fingerprint,
+        result: input.result,
+      });
+      return transaction(
+        "ISOLATION LEVEL SERIALIZABLE",
+        [
           [
-            ...values,
-            JSON.stringify({
-              fingerprint: input.fingerprint,
-              result: input.result,
-            }),
+            "INSERT INTO _sync_mutation(user_id,mutation_id,result) VALUES($1,$2,$3)",
+            ...key,
+            record,
           ],
-        );
-        if (!rowCount) {
-          const { rows } = await c.query(
-            "SELECT result FROM _sync_mutation WHERE user_id=$1 AND mutation_id=$2",
-            values,
-          );
-          const previous = rows[0].result;
-          if (previous.fingerprint !== input.fingerprint)
-            throw new Failure(409, "mutation_id_reused");
-          return { result: previous.result, changes: [] };
-        }
-        for (const [sql, ...params] of input.guards) {
-          const { rows } = await c.query(
-            "SELECT (" + sql + ") IS TRUE AS allowed",
-            params,
-          );
-          if (!rows[0].allowed) throw new Failure(403, "denied");
-        }
-        if (input.expires <= Date.now()) throw new Failure(403, "expired");
-        for (const s of input.writes) await run(c, s);
-        const { rows } = await c.query(
-          "SELECT topic,max(version) version FROM _sync_log WHERE xact=pg_current_xact_id() GROUP BY topic",
-        );
-        return {
-          result: input.result,
-          changes: rows.map((r) => ({
-            topic: r.topic,
-            version: Number(r.version),
-          })),
-        };
-      }),
+          // A refused guard is an error, so PostgreSQL never runs the writes sent after it.
+          ...input.guards.map(([sql, ...params]): Sql => [
+            `SELECT CAST(CASE WHEN (${sql}) IS TRUE THEN '1' ELSE '${refused}' END AS integer)`,
+            ...params,
+          ]),
+          ...input.writes,
+          [
+            "SELECT topic,max(version) version FROM _sync_log WHERE xact=pg_current_xact_id() GROUP BY topic",
+          ],
+        ],
+        async (c, [inserted, ...results]) => {
+          if (
+            inserted.status === "rejected" &&
+            inserted.reason.code === "23505"
+          ) {
+            await c.query("ROLLBACK");
+            const saved = await c.query(
+              "SELECT result FROM _sync_mutation WHERE user_id=$1 AND mutation_id=$2",
+              key,
+            );
+            const previous = saved.rows[0].result;
+            if (previous.fingerprint !== input.fingerprint)
+              throw new Failure(409, "mutation_id_reused");
+            return { result: previous.result, changes: [] };
+          }
+          rows(inserted);
+          for (const guard of results.slice(0, input.guards.length))
+            if (
+              guard.status === "rejected" &&
+              String(guard.reason.message).includes(refused)
+            )
+              throw new Failure(403, "denied");
+          const changes = results.map(rows).at(-1)!;
+          if (input.expires <= Date.now()) throw new Failure(403, "expired");
+          return {
+            result: input.result,
+            changes: changes.map((r) => ({
+              topic: String(r.topic),
+              version: Number(r.version),
+            })),
+          };
+        },
+      );
+    },
     clock: (topic) =>
       connected(async (c) => {
         const { rows } = await c.query(

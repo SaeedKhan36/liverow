@@ -65,9 +65,21 @@ A new minute schedule took about 10 minutes to start after the first deployment.
 
 Use `postgresMigration(rules)` from `@liverow/neon` to generate PostgreSQL tracking SQL after the application tables exist. Apply it in a migration transaction. Explicitly remove old triggers when dropping tracking for a table. Configure a Hyperdrive binding to Neon with query caching disabled and enable Worker Node.js compatibility. Supply `store: env => neonStore(env.HYPERDRIVE)` in your app. Use PostgreSQL positional parameters and PostgreSQL access queries. Workers, rooms, snapshots and clients use the same engine protocol.
 
-The adapter locks topic rows through commit, retries serialization failures and deadlocks, and reads access, data and clocks inside a repeatable-read transaction. The local contract suite exercises a real ephemeral PostgreSQL process. To run the store tests on another server, put its URL in a private file and set `LIVEROW_POSTGRES_URL_FILE`. They use a temporary database that is dropped afterwards. They pass on Neon PostgreSQL 18, pooled and direct. The Worker tests through Hyperdrive have not run on Neon yet.
+The adapter locks topic rows through commit, retries serialization failures and deadlocks, and reads access, data and clocks inside a repeatable-read transaction. The local contract suite exercises a real ephemeral PostgreSQL process. To run the store tests on another server, put its URL in a private file and set `LIVEROW_POSTGRES_URL_FILE`. They use a temporary database that is dropped afterwards. They pass on Neon PostgreSQL 18, pooled and direct.
 
 Writers that collide take turns using a short lock on `_sync_meta`, so the database user needs update rights on that table. Connecting fails after 10 seconds and a query after 30. Saves are safe to retry with the same mutation ID.
+
+Put the Worker near the database. Each save needs several round trips, so distance costs more than anything else. In `wrangler.json`, set `"placement": {"region": "aws:us-east-2"}` with your database's region. Rooms are created near the Worker that first uses them, so set this before the first deployment. Use the direct Neon host in Hyperdrive, not the pooled one, because Hyperdrive pools connections itself.
+
+Measured on 2026-11-25 with Neon in us-east-2, Hyperdrive without caching, and viewers in Asia. Medians of 15 to 18 saves, from one run, or two for the last row:
+
+| Worker | Save | On another screen | 20 simultaneous writers on one topic |
+|---|---|---|---|
+| Near the viewers, previous release | not measured | 3.2 s | 31 s |
+| Near the viewers | 0.95 s | 1.9 s | 7.4 s |
+| Near Neon | 0.42 s | 0.55 s | 1.8 s |
+
+Permissions, revocation, retries, direct edits and recovery also passed through Hyperdrive. Over 12 idle minutes with two viewers connected, the database slept with `"after-writes"` and stayed awake with `"always"`. The first save after sleeping took 2.8 seconds.
 
 Choose how the minute check behaves with the app's `sweep` option.
 

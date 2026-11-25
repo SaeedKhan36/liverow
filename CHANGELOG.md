@@ -17,6 +17,7 @@
 - `defineApp` and `Api` give the client typed names, arguments, rows and results.
 - New apps turn off public preview addresses.
 - PostgreSQL: writers that collide take turns instead of running out of retries, a lost close reply no longer holds up a save, and stuck connections and queries fail.
+- PostgreSQL saves and reads use far fewer round trips. Writes after a refused guard, or in a repeated save, never run.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)
