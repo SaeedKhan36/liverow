@@ -7,7 +7,7 @@ import {
   type Rows,
 } from "@liverow/core";
 import { d1Store } from "@liverow/d1";
-export { Failure, type Sql } from "@liverow/core";
+export { Failure, topicKey, type Sql } from "@liverow/core";
 export type Env = {
   DB?: D1Database;
   ROOMS: DurableObjectNamespace;

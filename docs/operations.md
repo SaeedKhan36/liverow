@@ -99,6 +99,15 @@ Measured on 2026-11-25 with Neon in us-east-2, Hyperdrive without caching, and v
 
 Permissions, revocation, retries, direct edits and recovery also passed through Hyperdrive. Over 12 idle minutes with two viewers connected, the database slept with `"after-writes"` and stayed awake with `"always"`. The first save after sleeping took 2.8 seconds.
 
+After restoring a PostgreSQL database, run these in this order, so a save already in progress cannot undo the second:
+
+```sql
+UPDATE _sync_meta SET epoch=gen_random_uuid()::text;
+UPDATE _sync_topic SET acked=0;
+```
+
+If the second reports a deadlock with a running save, run it again.
+
 Choose how the minute check behaves with the app's `sweep` option.
 
 | `sweep` | Neon can sleep | Lost notification after an engine save | Direct SQL edit |

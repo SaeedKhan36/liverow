@@ -33,6 +33,8 @@
 - `onFailure` sends failures to an alert service.
 - `liverow init --postgres` creates a Neon app.
 - The minute check handles 512 topics a run and continues where it stopped, so failing topics cannot hold back others.
+- PostgreSQL: a restore that overlapped a save could mark a topic as handled and leave its viewers out of date. Fixed, with a test that reproduces it.
+- New apps can save from the page and come with TypeScript settings. `topicKey` is exported by `@liverow/server`. The setup guide is rewritten and runs as a test.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

@@ -5,6 +5,7 @@
   <title>Live board</title>
   <h1>Tasks</h1>
   <p>Connection: <output>loading</output></p>
+  <form><input aria-label="New task" required /> <button>Add</button></form>
   <ul></ul>
   <script type="module" src="/browser.js"></script>
 </html>

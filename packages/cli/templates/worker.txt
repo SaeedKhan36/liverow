@@ -1,10 +1,14 @@
-import { defineApp, engine, makeRoom, liveQuery } from "@liverow/server";
+import { defineApp, engine, makeRoom, liveQuery, mutation } from "@liverow/server";
 import type { Api } from "@liverow/server";
 import rules from "./sync.config";
 
 const app = defineApp({
   rules,
-  authenticate: async () => ({ id: "guest", expires: Date.now() + 3600000 }),
+  // Everyone is a guest, except on your own computer. Replace this with your login before deploying.
+  authenticate: async (request: Request) => ({
+    id: ["localhost", "127.0.0.1"].includes(new URL(request.url).hostname) ? "me" : "guest",
+    expires: Date.now() + 3600000,
+  }),
   queries: {
     tasks: liveQuery({
       args: { parse(value) {
@@ -17,7 +21,21 @@ const app = defineApp({
       audiences: { public: () => ["SELECT id,title FROM tasks ORDER BY id LIMIT 100"] }
     })
   },
-  mutations: {}
+  mutations: {
+    addTask: mutation({
+      args: { parse(value) {
+        const title = (value as { title?: unknown } | null)?.title;
+        if (typeof title !== "string" || !title.trim() || title.length > 200) throw Error("Expected a title");
+        return { title };
+      } },
+      build: ({ title }, user) => ({
+        // A guard runs inside the save. This one refuses guests.
+        guards: [["SELECT ? <> 'guest'", user.id]],
+        writes: [["INSERT INTO tasks(title) VALUES(?)", title]],
+        result: {}
+      })
+    })
+  }
 });
 export type BoardApi = Api<typeof app>;
 export class SyncRoom extends makeRoom(app) {}

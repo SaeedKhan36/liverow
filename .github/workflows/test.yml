@@ -33,3 +33,4 @@ jobs:
       - run: bun run test:node
       - run: bun x playwright install --with-deps chromium
       - run: bun run test:browser
+      - run: bun run test:guide

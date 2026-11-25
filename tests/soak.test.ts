@@ -88,9 +88,19 @@ test.each(["d1", "postgres"])(
     const counts: Record<string, number> = {};
     try {
       await mf.ready;
+      // Plain SQL that touches many topics can deadlock with a save, as anyone's could. Try again.
+      const settled = async <T>(work: () => Promise<T>): Promise<T> => {
+        for (let attempt = 0; ; attempt++)
+          try {
+            return await work();
+          } catch (error) {
+            if ((error as { code?: string }).code !== "40P01" || attempt > 9)
+              throw error;
+          }
+      };
       const all = async <T>(sql: string) =>
         sqlClient
-          ? ((await sqlClient.query(sql)).rows as T[])
+          ? ((await settled(() => sqlClient.query(sql))).rows as T[])
           : (await (await mf.getD1Database("DB")).prepare(sql).all<T>())
               .results;
       const run = (sql: string) => all(sql);
@@ -276,7 +286,7 @@ test.each(["d1", "postgres"])(
         sweep: [4, sweep],
         deploy: [seconds > 60 ? 0.3 : 1, () => mf.setOptions(options())],
         restore: [
-          1,
+          Number(process.env.SOAK_RESTORES ?? 1),
           async () => {
             // The runbook's steps, after a restore that lowered every version.
             const epoch = pg
@@ -321,7 +331,8 @@ test.each(["d1", "postgres"])(
           if (!problem) return;
           await pause(100);
         }
-        throw Error("Did not converge: " + problem);
+        const state = await all("SELECT topic,version,acked FROM _sync_topic");
+        throw Error(`Did not converge: ${problem} ${JSON.stringify(state)}`);
       };
       const until = Date.now() + seconds * 1000;
       const trail: string[] = [];

@@ -688,4 +688,42 @@ for (const dialect of ["d1", "postgres"])
       },
       10000,
     );
+    test.runIf(pg && !external)(
+      "an acknowledgement that overlaps a restore never marks the restored topic as handled",
+      async () => {
+        await direct("INSERT INTO tasks VALUES(990,'R','Restored')");
+        const clock = (await store.clock("team:52"))!;
+        const other = new Client({ connectionString: address });
+        await other.connect();
+        try {
+          // A save holds the topic's row, so the acknowledgement has to wait.
+          await other.query("BEGIN");
+          await other.query(
+            "UPDATE _sync_topic SET version=version WHERE topic='team:52'",
+          );
+          const late = store.acknowledge("team:52", clock.epoch, 900);
+          await vi.waitFor(async () => {
+            const waiting = (await direct(
+              "SELECT 1 FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%_sync_topic%'",
+            )) as { rows: unknown[] };
+            expect(waiting.rows.length).toBeGreaterThan(0);
+          });
+          // The restore changes the epoch and marks the topic as waiting, meanwhile.
+          const epoch = direct(
+            "UPDATE _sync_meta SET epoch='after-restore-" + Date.now() + "'",
+          );
+          await new Promise((r) => setTimeout(r, 300));
+          await other.query(
+            "UPDATE _sync_topic SET version=1,acked=0 WHERE topic='team:52'",
+          );
+          await other.query("COMMIT");
+          await Promise.all([late, epoch]);
+          const after = (await store.clock("team:52"))!;
+          expect(after).toMatchObject({ version: 1, acked: 0 });
+        } finally {
+          await other.end();
+        }
+      },
+      20000,
+    );
   });

@@ -4,6 +4,9 @@ import type { BoardApi } from "./worker";
 const client = createClient<BoardApi>();
 const list = document.querySelector("ul")!;
 const state = document.querySelector("output")!;
+const form = document.querySelector("form")!;
+const input = document.querySelector("input")!;
+
 client.watch("tasks", {}, () => {
   const { status, data } = client.get("tasks", {});
   state.textContent = status;
@@ -14,4 +17,14 @@ client.watch("tasks", {}, () => {
       return item;
     }),
   );
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await client.mutate("addTask", { title: input.value });
+    input.value = "";
+  } catch {
+    state.textContent = "not saved";
+  }
 });

@@ -7,6 +7,7 @@ bun run test
 bun x playwright install chromium && bun run test:browser
 bun run test:upgrade
 bun run test:node
+bun run test:guide
 ```
 
 Everything runs locally without a Cloudflare account.

@@ -1,17 +1,12 @@
 # Add live data to an app
 
-You need Node.js 22.13 or newer. Bun also works. You do not need a Cloudflare account until you deploy.
+In about 15 minutes you will have two browser windows that update each other, then add your own table. Everything runs on your computer. You need a Cloudflare account only for the last step.
+
+**You need** Node.js 22.13 or newer (`node --version`) and, until LiveRow is on npm, [Bun](https://bun.sh) to build its packages.
 
 ## 1. Create the app
 
-```sh
-mkdir board && cd board
-npx @liverow/cli init
-npm install
-npm run dev
-```
-
-LiveRow is not on npm yet. Until it is, replace the first block with these commands, run from a checkout of this repository. Building the packages needs Bun. Afterwards the app itself does not. They build the same package files npm would serve and point the new app at them.
+Run this from a checkout of this repository. It builds the packages and makes a new app next to it, in `board`.
 
 ```sh
 bun install --frozen-lockfile
@@ -19,58 +14,161 @@ mkdir ../board
 bun packages/cli/index.ts init --project ../board
 bun scripts/pack.ts ../board-packages ../board
 cd ../board
-bun install
-bun run dev
+npm install
+npm run dev
 ```
 
-`init` writes a small task board: a table, a topic rule, a public live query, a Worker, a page, and a private local signing key in `.dev.vars`. It never overwrites a file, and asks before adding files to a folder that is not empty.
+Once LiveRow is on npm, this becomes `npx @liverow/cli init`, then `npm install` and `npm run dev`.
 
-Open the printed address in two browser windows. Both show an empty list and `live`.
+Wait for `Ready on http://localhost:8787`, and open that address in two windows side by side. Both say `Connection: live`. Add a task in one. It appears in the other without a refresh.
 
-## 2. See a change arrive
+| File | What it is |
+|---|---|
+| `migrations/` | Your tables, and the tracking LiveRow generates |
+| `sync.config.ts` | Which rows change which topics |
+| `worker.ts` | Queries, saves, login and permissions |
+| `browser.ts`, `public/` | The page |
+| `.dev.vars` | A private local key. Git ignores it |
 
-In another terminal, from the app folder:
+Leave `npm run dev` running and use a second terminal in the `board` folder for the rest.
+
+## 2. Change the database directly
 
 ```sh
-npx wrangler d1 execute DB --local --command "INSERT INTO tasks(title) VALUES('Review the board')"
+npx wrangler d1 execute DB --local --command "INSERT INTO tasks(title) VALUES('Added with SQL')"
 ```
 
-That edit bypassed the engine, so it waits for the minute check. Local Wrangler does not run schedules, so trigger it by opening `/__scheduled?cron=*+*+*+*+*` on the same address. Both windows update without a refresh.
+Nothing happens yet: no save went through LiveRow, so nobody was told. A deployed app checks every minute. Locally, run that check by opening <http://localhost:8787/__scheduled?cron=*+*+*+*+*>. Both windows update.
 
-## 3. Add a save
+## 3. Add your own table
 
-Saves made through a mutation appear immediately. In `worker.ts`, import `mutation` from `@liverow/server` and replace `mutations: {}`:
+You will add live notes to each task. Create `migrations/0003_notes.sql`:
 
-```ts
-mutations: {
-  addTask: mutation({
-    args: {
-      parse(value) {
-        const title = (value as { title?: unknown } | null)?.title;
-        if (typeof title !== "string" || !title || title.length > 200)
-          throw Error("Expected a title");
-        return { title };
-      },
-    },
-    build: ({ title }, user) => ({
-      // Guards run inside the save. This one refuses guests.
-      guards: [["SELECT ? <> 'guest'", user.id]],
-      writes: [["INSERT INTO tasks(title) VALUES(?)", title]],
-      result: { title },
+```sql file=migrations/0003_notes.sql
+CREATE TABLE notes(id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL, text TEXT NOT NULL);
+```
+
+Replace `sync.config.ts`. A change to a note now belongs to its task's topic:
+
+```ts file=sync.config.ts
+import { defineSync } from "@liverow/d1";
+export default defineSync({
+  tasks: { key: "id", topics: ["board"] },
+  notes: { key: "id", topics: ["task:{task_id}"] },
+});
+```
+
+The running `dev` command writes `migrations/0004_sync.sql` and applies both files. If it is not running, use `npm run generate`.
+
+In `worker.ts`, add `topicKey` to the import from `@liverow/server`, and add this query after `tasks`:
+
+```ts query
+    notes: liveQuery({
+      args: { parse(value) {
+        const task = (value as { task?: unknown } | null)?.task;
+        if (!Number.isSafeInteger(task)) throw Error("Expected a task");
+        return { task: task as number };
+      } },
+      revision: "1", template: "task:{task_id}", topic: ({ task }) => "task:" + topicKey(task), reads: ["notes"],
+      row: {} as { id: number; text: string },
+      access: (_, users) => ["SELECT value user,'public' audience FROM json_each(?)", JSON.stringify(users)],
+      audiences: { public: ({ task }) => ["SELECT id,text FROM notes WHERE task_id=? ORDER BY id LIMIT 100", task] }
     }),
-  }),
-},
 ```
 
-Call it from the page with `await client.mutate("addTask", { title: "Plan" })`. It is refused until `authenticate` identifies a user, because the scaffold treats everyone as a guest. Replace `authenticate` with your own session check. It must return a user ID your server trusts and a finite expiry. Zod schemas also work for `args`.
+Add this save after `addTask`, with a comma between them:
 
-## 4. Use your own tables
+```ts mutation
+    addNote: mutation({
+      args: { parse(value) {
+        const { task, text } = (value ?? {}) as { task?: unknown; text?: unknown };
+        if (!Number.isSafeInteger(task) || typeof text !== "string" || !text.trim() || text.length > 500) throw Error("Expected a note");
+        return { task: task as number, text };
+      } },
+      build: ({ task, text }, user) => ({
+        guards: [
+          ["SELECT ? <> 'guest'", user.id],
+          ["SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?)", task]
+        ],
+        writes: [["INSERT INTO notes(task_id,text) VALUES(?,?)", task, text]],
+        result: {}
+      })
+    })
+```
 
-1. Add an ordinary numbered SQL file in `migrations/`. Keep old files unchanged.
-2. Add the table to `sync.config.ts` with its primary key and topics, for example `notes: { key: "id", topics: ["task:{task_id}"] }`.
-3. Run `npm run generate`. It writes the tracking triggers as a new migration. `npm run dev` also does this when files change.
-4. Register a query. Its `topic` must match the rule. Build values with `topicKey` from `@liverow/core` (add it with `npm install`): `"task:" + topicKey(id)`.
-5. Run `npm run check`. For every table a query `reads`, change a row and confirm the screen changes.
+At the end of `browser.ts`, show the notes of task 1:
+
+```ts browser
+const notes = document.body.appendChild(document.createElement("pre"));
+const show = () => {
+  const { data } = client.get("notes", { task: 1 });
+  notes.textContent = (data ?? []).map((note) => note.text).join("\n");
+};
+client.watch("notes", { task: 1 }, show);
+const add = document.body.appendChild(document.createElement("button"));
+add.id = "note";
+add.textContent = "Add a note to task 1";
+add.onclick = () => client.mutate("addNote", { task: 1, text: "Note at " + new Date().toLocaleTimeString() });
+```
+
+Reload both windows and press the new button in one. The note appears in both. Then check your work:
+
+```sh
+npm run typecheck
+npm run check
+```
+
+**Rules to remember**
+
+- A query's `topic` must match one of the topics of every table it `reads`. The Worker refuses to start otherwise.
+- `access` decides who may see a query, and which `audience` they are. It returns no row for someone who may not. `public` here means everyone.
+- Never edit a migration that exists. Add a new file.
+- Test each table a query reads: change a row and watch the screen.
+
+## 4. Use React
+
+```sh
+npm install react react-dom
+npm install -D @types/react @types/react-dom
+npm install ../board-packages/liverow-react-0.1.0-alpha.1.tgz
+```
+
+Once LiveRow is on npm, the last line becomes `npm install @liverow/react`. Use a `.tsx` file and `"jsx": "react-jsx"` in `tsconfig.json`, with `"include": ["*.ts", "*.tsx"]`. Then:
+
+```tsx
+import { createLiveQueryHook } from "@liverow/react";
+
+const useLiveQuery = createLiveQueryHook(client);
+function Tasks() {
+  const { status, data } = useLiveQuery("tasks", {});
+  return <ul>{(data ?? []).map((task) => <li key={task.id}>{task.title}</li>)}</ul>;
+}
+```
+
+`data` is missing until the first result. While `status` is `reconnecting`, the old data stays. See [instant updates and pages](api.md#browser-and-react).
+
+## 5. Deploy
+
+1. Replace `authenticate` in `worker.ts` with your login ([below](#use-your-login-provider)), and write real `access` rules. Until then, everyone can read tasks and nobody can save.
+2. `npx wrangler login`
+3. `npx wrangler d1 create board`, and put the `database_id` it prints in `wrangler.json`.
+4. `npx liverow deploy --plan` shows what would happen. `npx liverow deploy` asks, then does it. The first time it also offers to create your `workers.dev` address.
+5. `npx wrangler secret put SYNC_SECRET`, and paste at least 32 random characters. The app refuses connections without it.
+6. Open the address. The minute check can take up to 15 minutes to start the first time.
+
+This uses Cloudflare's free plan unless your account is on a paid one. See [costs](costs.md) and [operations](operations.md).
+
+## If something goes wrong
+
+| You see | Do |
+|---|---|
+| `Missing topic rule for ...` | A query reads a table whose rule lacks that topic. Fix `sync.config.ts` or `template` |
+| `Topic rules and committed migrations differ` | `npm run generate` |
+| `Connection: denied` | `access` returned no row for this user |
+| `HTTP 403` from a save | A guard refused it, or the session expired |
+| `Configure SYNC_SECRET` | Set it in `.dev.vars` locally, or step 5.5 when deployed |
+| A direct SQL edit does not show | Open the `/__scheduled` address locally, or wait a minute |
+| Anything else from the tool | Run it again with `LIVEROW_DEBUG=1` |
 
 ## Use Neon or PostgreSQL instead
 

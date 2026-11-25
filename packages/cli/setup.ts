@@ -74,6 +74,24 @@ export async function init(yes: boolean, postgres = false) {
         null,
         2,
       ) + "\n",
+    "tsconfig.json":
+      JSON.stringify(
+        {
+          compilerOptions: {
+            target: "ES2022",
+            module: "ESNext",
+            moduleResolution: "Bundler",
+            lib: ["ES2023", "DOM", "DOM.Iterable"],
+            types: ["@cloudflare/workers-types"],
+            strict: true,
+            skipLibCheck: true,
+            noEmit: true,
+          },
+          include: ["*.ts"],
+        },
+        null,
+        2,
+      ) + "\n",
     "browser.ts": template("browser"),
     "public/index.html": template("page"),
     ".gitignore": "node_modules/\n.wrangler/\n.dev.vars*\npublic/browser.js\n",
@@ -89,6 +107,7 @@ export async function init(yes: boolean, postgres = false) {
             dev: "liverow dev",
             generate: "liverow generate",
             check: "liverow check",
+            typecheck: "tsc",
           },
           dependencies: {
             "@liverow/client": version,
@@ -97,7 +116,9 @@ export async function init(yes: boolean, postgres = false) {
             "@liverow/server": version,
           },
           devDependencies: {
+            "@cloudflare/workers-types": "5.20261124.1",
             "@liverow/cli": version,
+            typescript: "~5.9.3",
             wrangler: "4.154.0",
           },
         },
@@ -106,7 +127,8 @@ export async function init(yes: boolean, postgres = false) {
       ) + "\n",
   };
   if (existsSync("package.json"))
-    for (const path of ["browser.ts", "public/index.html"]) delete files[path];
+    for (const path of ["browser.ts", "public/index.html", "tsconfig.json"])
+      delete files[path];
   // Never create a secret that the project's own ignore rules would let Git pick up.
   if (
     existsSync(".gitignore") &&

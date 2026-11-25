@@ -220,10 +220,21 @@ export function neonStore(binding: { connectionString: string }): Store {
       }),
     acknowledge: (topic, epoch, version) =>
       connected(async (c) => {
-        await c.query(
-          "UPDATE _sync_topic SET acked=greatest(acked,$1) WHERE topic=$2 AND (SELECT epoch FROM _sync_meta)=$3",
-          [version, topic, epoch],
-        );
+        // The row is locked before the epoch is read by a new statement. Reading it earlier could
+        // miss a restore that happened while waiting, and mark the restored topic as handled.
+        const outcomes = await Promise.allSettled([
+          c.query("BEGIN ISOLATION LEVEL READ COMMITTED"),
+          c.query("SELECT 1 FROM _sync_topic WHERE topic=$1 FOR UPDATE", [
+            topic,
+          ]),
+          c.query(
+            "UPDATE _sync_topic SET acked=least(version,greatest(acked,$1)) WHERE topic=$2 AND (SELECT epoch FROM _sync_meta)=$3",
+            [version, topic, epoch],
+          ),
+          c.query("COMMIT"),
+        ]);
+        for (const outcome of outcomes)
+          if (outcome.status === "rejected") throw outcome.reason;
       }),
     pending: (after) =>
       connected(async (c) => {

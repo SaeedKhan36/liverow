@@ -95,7 +95,9 @@ export function useTarballs(project: string, tarballs: Record<string, string>) {
   for (const field of ["dependencies", "devDependencies"])
     for (const name of Object.keys(pkg[field] ?? {}))
       if (tarballs[name]) pkg[field][name] = tarballs[name];
-  pkg.overrides = { ...pkg.overrides, ...tarballs };
+  // npm refuses an override for a package you later install yourself, and nothing depends on this one.
+  const { "@liverow/react": _, ...needed } = tarballs;
+  pkg.overrides = { ...pkg.overrides, ...needed };
   writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n");
 }
 if (import.meta.main) {

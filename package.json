@@ -13,6 +13,7 @@
     "test:browser": "playwright test",
     "pack": "bun scripts/pack.ts",
     "test:upgrade": "bun scripts/upgrade.ts",
+    "test:guide": "bun scripts/guide.ts",
     "test:node": "bun scripts/node.ts"
   },
   "devDependencies": {
