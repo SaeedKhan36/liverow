@@ -14,7 +14,7 @@ Provision a test Worker, D1 database, Durable Object namespace and any applicati
 
 The minute handler pages through pending topics, isolates notification failures and removes up to 500 expired log and mutation records per table each run. Seven days is the retry retention window. The course Worker also claims and cleans unfinished uploads older than one day.
 
-Set `SYNC_METRICS=1` for structured snapshot logs with viewer counts, query groups and D1 rows read. Use Worker and Durable Object invocation errors, duration, active connections and resource usage from the target account. Failures are logged as one JSON line each:
+Set `SYNC_METRICS=1` for structured snapshot logs with viewer counts, query groups and D1 rows read. Use Worker and Durable Object invocation errors, duration, active connections and resource usage from the target account. `npx liverow status --remote` lists topics waiting for their viewers and how long. It exits with 1 when one has waited over five minutes, so a scheduled job can alert on it. Failures are logged as one JSON line each:
 
 | `event` | Meaning | Alert when |
 |---|---|---|
@@ -32,7 +32,13 @@ SELECT topic, version, table_name, op, created_at FROM _sync_log ORDER BY id DES
 
 ### Restore a D1 database
 
-Prepare both commands before starting, and run the second immediately after the first. Until it runs, connected viewers keep showing the data from before the restore, including after new saves. New saves during that gap are stored but not shown, and a retried save from before the restore is written again.
+```sh
+npx liverow restore --timestamp 2026-11-25T10:00:00Z
+```
+
+It shows the database and the command to undo, asks, restores, then resets the sync state, retrying if that step fails. Afterwards run `npx liverow check --remote`, because a restore also returns triggers and tables to that time.
+
+To do it by hand, prepare both commands before starting, and run the second immediately after the first. Until it runs, connected viewers keep showing the data from before the restore, including after new saves. New saves during that gap are stored but not shown, and a retried save from before the restore is written again.
 
 ```sh
 npx wrangler d1 time-travel info DB --timestamp <time before the mistake> --json

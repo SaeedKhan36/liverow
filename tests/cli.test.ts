@@ -36,6 +36,20 @@ test("local CLI detects missing rules and installed trigger drift", () => {
     expect(files()).toEqual(before);
     wrangler("d1", "migrations", "apply", "DB", "--local");
     cli("check");
+    const sql = (statement: string) =>
+      wrangler("d1", "execute", "DB", "--local", "--command", statement);
+    expect(String(cli("status"))).toContain("Pending topics 0");
+    sql("INSERT INTO products VALUES(1,1)");
+    expect(String(cli("status"))).toMatch(
+      /inventory {2}version 1 {2}handled 0/,
+    );
+    sql("UPDATE _sync_log SET created_at=unixepoch()-400");
+    try {
+      cli("status");
+      throw Error("status should fail");
+    } catch (e) {
+      expect(String((e as { stdout: Buffer }).stdout)).toContain("STUCK");
+    }
     const path = project + "/sync.config.ts";
     const original = readFileSync(path, "utf8");
     writeFileSync(path, original.replace('"inventory"', '"warehouse"'));
@@ -57,4 +71,4 @@ test("local CLI detects missing rules and installed trigger drift", () => {
   } finally {
     rmSync(project, { recursive: true, force: true });
   }
-}, 60000);
+}, 240000);

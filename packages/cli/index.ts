@@ -94,7 +94,7 @@ function wrangler(argv: string[], capture = false) {
   if (proc.status !== 0) throw Error("Wrangler failed: " + argv[0]);
   return proc.stdout ?? "";
 }
-if (["check", "dev", "deploy"].includes(command)) {
+if (["check", "dev", "deploy", "status", "restore"].includes(command)) {
   const version = wrangler(["--version"], true).trim();
   const [major, minor] = version.split(".").map(Number);
   if (major !== 4 || minor < 154)
@@ -158,6 +158,13 @@ else if (command === "check") {
   );
   if (changes(result[0].results).length)
     throw Error("Installed triggers differ from topic rules");
+} else if (command === "status" || command === "restore") {
+  const { status, restore } = await import("./operate");
+  const run = (argv: string[]) =>
+    wrangler([...argv, "--config", configFile], true);
+  if (command === "status")
+    process.exitCode = status(run, args.includes("--remote"));
+  else await restore(run, args, config.d1_databases[0].database_name);
 } else if (command === "deploy") {
   if (delta.length || needsMeta)
     throw Error("Generate and commit current migrations before deployment");
@@ -348,4 +355,5 @@ else if (command === "check") {
   clearTimeout(changed);
   for (const watcher of watchers) watcher.close();
   process.exitCode = code;
-} else throw Error("Expected init, generate, check, dev or deploy");
+} else
+  throw Error("Expected init, generate, check, dev, deploy, status or restore");
