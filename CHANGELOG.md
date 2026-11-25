@@ -27,6 +27,7 @@
 - A change sends only the changed rows when that is at least 30% smaller. Older clients still receive full results.
 - `livePages` and `createLivePagesHook` load live lists page by page.
 - The CLI explains mistakes in one line and has help.
+- A slow part of a split topic no longer delays viewers joining its main room.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

@@ -71,22 +71,28 @@ export function makeRoom<E extends Env>(
       if (new URL(r.url).pathname === "/notify") {
         const { topic } = await r.json<{ topic: string }>();
         this.dirty = true;
-        this.draining ??= this.serial(async () => {
-          const db = storeFor(app, this.env);
+        // Only the read takes a place in the queue, so a slow part never delays viewers joining here.
+        this.draining ??= (async () => {
           try {
+            // Start after the assignment above, so a failure always clears it.
+            await null;
+            const db = storeFor(app, this.env);
             while (this.dirty) {
               this.dirty = false;
               const clock = await db.clock(topic);
               if (clock && clock.version > clock.acked) {
                 // Handled means every part finished. A failure leaves the topic for the minute check.
-                await Promise.all([this.refresh(), this.forward(topic)]);
+                await Promise.all([
+                  this.serial(() => this.refresh()),
+                  this.forward(topic),
+                ]);
                 await db.acknowledge(topic, clock.epoch, clock.version);
               }
             }
           } finally {
             this.draining = undefined;
           }
-        });
+        })();
         await this.draining;
         return new Response(null, { status: 204 });
       }
