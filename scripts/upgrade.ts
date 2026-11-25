@@ -26,10 +26,7 @@ const check = (name: string, ok: unknown, detail: unknown = "") => {
 process.env.WRANGLER_SEND_METRICS = "false";
 process.env.PATH = join(app, "node_modules/.bin") + ":" + process.env.PATH;
 const cli = (...args: string[]) =>
-  $`bun ${join(app, "node_modules/@liverow/cli/index.ts")} ${args}`
-    .cwd(app)
-    .quiet()
-    .nothrow();
+  $`liverow ${args}`.cwd(app).quiet().nothrow();
 const sql = async (query: string) =>
   JSON.parse(
     await $`wrangler d1 execute DB --local --json --command ${query}`

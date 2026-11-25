@@ -21,10 +21,13 @@ export async function confirm(message: string, yes: boolean) {
 }
 export async function init(yes: boolean) {
   const existing = readdirSync(".").length > 0;
+  // Sources sit beside the templates. The published build sits one folder deeper.
+  const here = import.meta.dirname;
+  const root = existsSync(join(here, "templates")) ? here : join(here, "..");
   const template = (name: string) =>
-    readFileSync(join(import.meta.dir, "templates", name + ".txt"), "utf8");
+    readFileSync(join(root, "templates", name + ".txt"), "utf8");
   const { version } = JSON.parse(
-    readFileSync(join(import.meta.dir, "package.json"), "utf8"),
+    readFileSync(join(root, "package.json"), "utf8"),
   );
   const files: Record<string, string> = {
     "sync.config.ts": `import {defineSync} from '@liverow/d1'\nexport default defineSync({tasks:{key:'id',topics:['board']}})\n`,
@@ -110,6 +113,6 @@ export async function init(yes: boolean) {
   console.log(
     existing
       ? "Compare your package.json and Wrangler configuration with the setup guide, then run: liverow generate"
-      : "Next: bun install && bun run dev",
+      : "Next: npm install && npm run dev (or the same with bun)",
   );
 }

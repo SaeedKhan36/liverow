@@ -10,8 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-// The workspace runs TypeScript directly. Published libraries carry JavaScript and type
-// declarations. The CLI stays TypeScript because it runs on Bun.
+// The workspace runs TypeScript directly. Published packages carry JavaScript and type
+// declarations.
 function compile(root: string, stage: string) {
   const built = join(stage, "built");
   const proc = Bun.spawnSync(
@@ -36,22 +36,26 @@ function compile(root: string, stage: string) {
     for (const dep of Object.keys(pkg.dependencies ?? {}))
       if (pkg.dependencies[dep] === "workspace:*")
         pkg.dependencies[dep] = pkg.version;
-    if (!pkg.bin) {
+    {
       cpSync(join(built, name), join(cwd, "dist"), { recursive: true });
       for (const file of readdirSync(join(cwd, "dist"))) {
         const at = join(cwd, "dist", file);
         writeFileSync(
           at,
           readFileSync(at, "utf8").replace(
-            /(from\s+")(\.\/\w+)(")/g,
+            /((?:from\s+|import\()")(\.\/\w+)(")/g,
             "$1$2.js$3",
           ),
         );
       }
-      pkg.exports = {
-        ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
-      };
       pkg.files = ["dist", "LICENSE"];
+      if (pkg.bin) {
+        pkg.bin = { liverow: "dist/index.js" };
+        pkg.files.push("templates");
+      } else
+        pkg.exports = {
+          ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
+        };
     }
     writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n");
   }

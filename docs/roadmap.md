@@ -10,7 +10,7 @@ A permitted viewer ends up with the right screen, no private data reaches anyone
 
 | Area | Evidence | Still missing |
 |---|---|---|
-| Correctness | Unit, browser, upgrade, random-failure and live Cloudflare checks pass | Multi-hour soak, and the same test against PostgreSQL |
+| Correctness | Unit, browser, upgrade, random-failure and live Cloudflare checks pass | A soak of several hours in one run, and the same test against PostgreSQL |
 | Load | 1,000 viewers on one topic, 0.53 s p95, 0 errors, one run | Repeat runs, several regions, more than 1,200 viewers |
 | Security | Tickets, origins, access checks and limits are tested | Independent review |
 | Databases | D1 live on Cloudflare. PostgreSQL locally | Real Neon through Hyperdrive |
@@ -19,7 +19,7 @@ A permitted viewer ends up with the right screen, no private data reaches anyone
 
 ## Phase A: trust the engine
 
-1. **Soak test.** The test exists (`tests/soak.test.ts`), runs briefly in CI, and catches deliberately broken builds. Still to do: several hours of random writes, disconnects, revoked access, Worker deploys and lost notifications. Pass: no stale viewer, no leak, no topic stuck pending.
+1. **Soak test.** The test exists (`tests/soak.test.ts`), runs briefly in CI, and catches deliberately broken builds. Three local 20-minute runs (2,271 rounds, about 91,000 actions) passed on 2026-11-25. Still to do: several hours of random writes, disconnects, revoked access, Worker deploys and lost notifications. Pass: no stale viewer, no leak, no topic stuck pending.
 2. **Neon.** Run the contract, recovery and permission tests on an empty Neon project through Hyperdrive, in both `sweep` modes, and confirm it really sleeps. Pass: same results as local PostgreSQL.
 3. **Restore drill.** Restore a Cloudflare test database to an earlier time with viewers connected, following only the runbook.
 4. **Failure alerts.** Events exist for failed notifications, sweeps, reads and requests. Still to do: connect them to a real alert and rehearse it.
@@ -36,6 +36,8 @@ Measure before changing anything. Current limits to work on, largest first:
 5. **Cost table.** Publish measured rows, requests and active time for 100, 1,000 and 10,000 viewers.
 
 ## Phase C: developer experience
+
+Done: the CLI runs on plain Node.js and npm.
 
 1. Newcomer trial of the guide, then fix every place they stopped. Do this early, because it can change the API.
 2. Typed query and mutation names shared between server and client.

@@ -1,5 +1,9 @@
-#!/usr/bin/env bun
-import { Database } from "bun:sqlite";
+#!/usr/bin/env -S node --disable-warning=ExperimentalWarning
+import { DatabaseSync } from "node:sqlite";
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { build } from "esbuild";
+import { parse } from "jsonc-parser";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { triggers, metadata, ident, segments, type Rules } from "@liverow/d1";
@@ -11,16 +15,33 @@ if (command === "init") {
   await (await import("./setup")).init(args.includes("--yes"));
   process.exit(0);
 }
-const rules: Rules = (await import(resolve("sync.config.ts"))).default;
+// Bundled first, so the config can be TypeScript and import packages on any supported Node.js.
+const bundled = await build({
+  absWorkingDir: process.cwd(),
+  entryPoints: ["sync.config.ts"],
+  bundle: true,
+  write: false,
+  format: "esm",
+  platform: "node",
+  logLevel: "silent",
+});
+const rules: Rules = (
+  await import(
+    "data:text/javascript;base64," +
+      Buffer.from(bundled.outputFiles[0].contents).toString("base64")
+  )
+).default;
 const desired = triggers(rules);
-const db = new Database(":memory:");
+const db = new DatabaseSync(":memory:");
 const migrations = readdirSync("migrations")
   .filter((n) => n.endsWith(".sql"))
   .sort();
 for (const file of migrations)
   db.exec(readFileSync("migrations/" + file, "utf8"));
 for (const [table, rule] of Object.entries(rules)) {
-  const schema = db.query("PRAGMA table_info(" + ident(table) + ")").all() as {
+  const schema = db
+    .prepare("PRAGMA table_info(" + ident(table) + ")")
+    .all() as unknown as {
     name: string;
     pk: number;
   }[];
@@ -48,9 +69,9 @@ function changes(rows: Trigger[]) {
     if (existing.get(id) !== body) statements.push(body + ";");
   return statements;
 }
-const delta = changes(db.query(sql).all() as Trigger[]);
+const delta = changes(db.prepare(sql).all() as unknown as Trigger[]);
 const needsMeta = !db
-  .query("SELECT 1 FROM sqlite_schema WHERE name='_sync_topic_pending'")
+  .prepare("SELECT 1 FROM sqlite_schema WHERE name='_sync_topic_pending'")
   .get();
 const configFile =
   ["wrangler.json", "wrangler.jsonc"].find((f) => existsSync(f)) ?? "";
@@ -58,16 +79,20 @@ if (!configFile)
   throw Error(
     "Expected wrangler.json or wrangler.jsonc. Convert wrangler.toml to JSON to use this command",
   );
-const config = (await import(resolve(configFile), { with: { type: "jsonc" } }))
-  .default;
+const config = parse(readFileSync(configFile, "utf8"));
 function wrangler(argv: string[], capture = false) {
-  const proc = Bun.spawnSync(["wrangler", ...argv], {
-    stdout: capture ? "pipe" : "inherit",
-    stderr: "inherit",
+  const proc = spawnSync("wrangler", argv, {
+    stdio: ["inherit", capture ? "pipe" : "inherit", "inherit"],
+    maxBuffer: 64 * 1024 * 1024,
+    encoding: "utf8",
     env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
   });
-  if (proc.exitCode) throw Error("Wrangler failed: " + argv[0]);
-  return proc.stdout?.toString() || "";
+  if (proc.error)
+    throw Error("Wrangler is not installed in this project", {
+      cause: proc.error,
+    });
+  if (proc.status !== 0) throw Error("Wrangler failed: " + argv[0]);
+  return proc.stdout ?? "";
 }
 if (["check", "dev", "deploy"].includes(command)) {
   const version = wrangler(["--version"], true).trim();
@@ -102,12 +127,15 @@ function generate() {
 }
 async function buildAssets() {
   if (existsSync("browser.ts") && config.assets) {
-    const result = await Bun.build({
-      entrypoints: ["./browser.ts"],
+    await build({
+      absWorkingDir: process.cwd(),
+      entryPoints: ["browser.ts"],
       outdir: config.assets.directory,
-      target: "browser",
+      bundle: true,
+      format: "esm",
+      platform: "browser",
+      logLevel: "error",
     });
-    if (!result.success) throw Error(result.logs.join("\n"));
   }
 }
 if (command === "generate") generate();
@@ -167,10 +195,10 @@ else if (command === "check") {
     : [];
   if (applied.some((file, i) => migrations[i] !== file))
     throw Error("Remote migration history differs from local files");
-  const baseline = new Database(":memory:");
+  const baseline = new DatabaseSync(":memory:");
   for (const file of applied)
     baseline.exec(readFileSync("migrations/" + file, "utf8"));
-  const expected = baseline.query(sql + " ORDER BY name").all();
+  const expected = baseline.prepare(sql + " ORDER BY name").all();
   const actual = remoteRows(sql + " ORDER BY name");
   if (JSON.stringify(expected) !== JSON.stringify(actual))
     throw Error("Remote triggers differ from applied migrations");
@@ -188,7 +216,7 @@ else if (command === "check") {
       ? JSON.parse(readFileSync("sync.compatibility.json", "utf8"))
       : {};
     for (const file of pending) {
-      const hash = new Bun.CryptoHasher("sha256")
+      const hash = createHash("sha256")
         .update(readFileSync("migrations/" + file))
         .digest("hex");
       if (compatible[file] !== hash)
@@ -266,13 +294,16 @@ else if (command === "check") {
     configFile,
   ]);
   await buildAssets();
-  const worker = Bun.spawn(
-    ["wrangler", "dev", "--local", "--config", configFile, "--test-scheduled"],
+  const worker = spawn(
+    "wrangler",
+    ["dev", "--local", "--config", configFile, "--test-scheduled"],
     {
-      stdout: "inherit",
-      stderr: "inherit",
+      stdio: "inherit",
       env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
     },
+  );
+  const exited = new Promise<number>((done) =>
+    worker.on("exit", (code) => done(code ?? 1)),
   );
   const { watch } = await import("node:fs");
   let changed: ReturnType<typeof setTimeout> | undefined;
@@ -280,11 +311,12 @@ else if (command === "check") {
     clearTimeout(changed);
     changed = setTimeout(() => {
       try {
-        const regen = Bun.spawnSync(
-          [process.execPath, import.meta.path, "generate"],
-          { stderr: "inherit" },
+        const regen = spawnSync(
+          process.execPath,
+          [...process.execArgv, process.argv[1], "generate"],
+          { stdio: ["ignore", "inherit", "inherit"] },
         );
-        if (!regen.exitCode)
+        if (regen.status === 0)
           wrangler([
             "d1",
             "migrations",
@@ -310,8 +342,8 @@ else if (command === "check") {
   ];
   process.on("SIGTERM", () => worker.kill());
   process.on("SIGINT", () => worker.kill());
-  await worker.exited;
+  const code = await exited;
   clearTimeout(changed);
   for (const watcher of watchers) watcher.close();
-  process.exitCode = worker.exitCode ?? 1;
+  process.exitCode = code;
 } else throw Error("Expected init, generate, check, dev or deploy");

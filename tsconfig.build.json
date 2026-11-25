@@ -4,7 +4,8 @@
     "noEmit": false,
     "declaration": true,
     "rootDir": "packages",
-    "outDir": "dist"
+    "outDir": "dist",
+    "types": ["@cloudflare/workers-types", "react", "node"]
   },
   "include": [
     "packages/core",
@@ -12,6 +13,7 @@
     "packages/server",
     "packages/client",
     "packages/react",
-    "packages/neon"
+    "packages/neon",
+    "packages/cli"
   ]
 }

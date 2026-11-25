@@ -1,17 +1,17 @@
 # Add live data to an app
 
-You need Bun and Node.js 22.12 or newer. You do not need a Cloudflare account until you deploy.
+You need Node.js 22.13 or newer. Bun also works. You do not need a Cloudflare account until you deploy.
 
 ## 1. Create the app
 
 ```sh
 mkdir board && cd board
-bun x @liverow/cli init
-bun install
-bun run dev
+npx @liverow/cli init
+npm install
+npm run dev
 ```
 
-LiveRow is not on npm yet. Until it is, replace the first block with these commands, run from a checkout of this repository. They build the same package files npm would serve and point the new app at them.
+LiveRow is not on npm yet. Until it is, replace the first block with these commands, run from a checkout of this repository. Building the packages needs Bun. Afterwards the app itself does not. They build the same package files npm would serve and point the new app at them.
 
 ```sh
 bun install --frozen-lockfile
@@ -32,7 +32,7 @@ Open the printed address in two browser windows. Both show an empty list and `li
 In another terminal, from the app folder:
 
 ```sh
-bun x wrangler d1 execute DB --local --command "INSERT INTO tasks(title) VALUES('Review the board')"
+npx wrangler d1 execute DB --local --command "INSERT INTO tasks(title) VALUES('Review the board')"
 ```
 
 That edit bypassed the engine, so it waits for the minute check. Local Wrangler does not run schedules, so trigger it by opening `/__scheduled?cron=*+*+*+*+*` on the same address. Both windows update without a refresh.
@@ -68,15 +68,15 @@ Call it from the page with `await client.mutate("addTask", { title: "Plan" })`. 
 
 1. Add an ordinary numbered SQL file in `migrations/`. Keep old files unchanged.
 2. Add the table to `sync.config.ts` with its primary key and topics, for example `notes: { key: "id", topics: ["task:{task_id}"] }`.
-3. Run `bun run generate`. It writes the tracking triggers as a new migration. `bun run dev` also does this when files change.
-4. Register a query. Its `topic` must match the rule. Build values with `topicKey` from `@liverow/core` (add it with `bun add`): `"task:" + topicKey(id)`.
-5. Run `bun run check`. For every table a query `reads`, change a row and confirm the screen changes.
+3. Run `npm run generate`. It writes the tracking triggers as a new migration. `npm run dev` also does this when files change.
+4. Register a query. Its `topic` must match the rule. Build values with `topicKey` from `@liverow/core` (add it with `npm install`): `"task:" + topicKey(id)`.
+5. Run `npm run check`. For every table a query `reads`, change a row and confirm the screen changes.
 
 ## Add to an existing app
 
-Run `bun x @liverow/cli init` in the project, then:
+Run `npx @liverow/cli init` in the project, then:
 
-- Install the packages: `bun add @liverow/server @liverow/d1 @liverow/client` and `bun add -d @liverow/cli wrangler@4.154.0`. Add `"generate": "liverow generate"` and similar scripts.
+- Install the packages: `npm install @liverow/server @liverow/d1 @liverow/client` and `npm install -D @liverow/cli wrangler@4.154.0`. Add `"generate": "liverow generate"` and similar scripts.
 - If you already have `wrangler.json`, merge the `DB` binding, the `ROOMS` Durable Object binding and its `new_sqlite_classes` migration, and the minute schedule. The CLI reads `wrangler.json` and `wrangler.jsonc`. Convert `wrangler.toml` first.
 - Serve `/sync/*` with the engine and keep your other routes. Export the `SyncRoom` class from your Worker.
 - If `init` skipped `.dev.vars`, add `.dev.vars*` to `.gitignore`, then set a `SYNC_SECRET` of at least 32 random characters in it.

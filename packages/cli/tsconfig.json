@@ -1,1 +1,5 @@
-{"extends":"../../tsconfig.json","compilerOptions":{"types":["bun","@cloudflare/workers-types"]},"include":["*.ts"]}
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "types": ["bun", "@cloudflare/workers-types"] },
+  "include": ["*.ts"]
+}

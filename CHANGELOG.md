@@ -9,6 +9,7 @@
 - `origins` allows named other sites, and the client accepts `headers` for token login.
 - `SYNC_SECRET_PREVIOUS` allows rotating the signing secret without refusing connections.
 - Published packages contain JavaScript and type declarations.
+- The CLI runs on Node.js 22.13 or newer. Bun is optional.
 - The CLI supports Wrangler 4.154 to 4.168 and reads `wrangler.jsonc`.
 - Viewers spread out their retries.
 - Failures are logged as structured events. A random-failure test runs with the suite.
