@@ -14,7 +14,16 @@ Provision a test Worker, D1 database, Durable Object namespace and any applicati
 
 The minute handler pages through pending topics, isolates notification failures and removes up to 500 expired log and mutation records per table each run. Seven days is the retry retention window. The course Worker also claims and cleans unfinished uploads older than one day.
 
-Set `SYNC_METRICS=1` for structured snapshot logs with viewer counts, query groups and D1 rows read. Use Worker and Durable Object invocation errors, duration, active connections and resource usage from the target account. Configure alerts for a missed cron, rising error rates, or pending clocks persisting across several sweeps. Investigate a stale view using the following queries.
+Set `SYNC_METRICS=1` for structured snapshot logs with viewer counts, query groups and D1 rows read. Use Worker and Durable Object invocation errors, duration, active connections and resource usage from the target account. Failures are logged as one JSON line each:
+
+| `event` | Meaning | Alert when |
+|---|---|---|
+| `sync.notify_failed` | A save committed but its room was not told. The minute check repairs it | Rate rises |
+| `sync.sweep_failed` | The minute check could not update a topic | The same `topic` repeats for five minutes |
+| `sync.read_failed` | A query or the database failed while updating viewers | Any repeat |
+| `sync.request_failed` | A request returned 500 | Any |
+
+Also alert when the schedule has not run for five minutes. Error text can contain SQL, and topics can contain encoded IDs, so restrict who can read the logs. Investigate a stale view using the following queries.
 
 ```sql
 SELECT topic, version, acked FROM _sync_topic WHERE version > acked ORDER BY topic LIMIT 100;

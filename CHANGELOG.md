@@ -11,6 +11,7 @@
 - Published packages contain JavaScript and type declarations.
 - The CLI supports Wrangler 4.154 to 4.168 and reads `wrangler.jsonc`.
 - Viewers spread out their retries.
+- Failures are logged as structured events. A random-failure test runs with the suite.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

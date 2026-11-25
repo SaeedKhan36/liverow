@@ -10,19 +10,19 @@ A permitted viewer ends up with the right screen, no private data reaches anyone
 
 | Area | Evidence | Still missing |
 |---|---|---|
-| Correctness | Unit, browser, upgrade and live Cloudflare checks pass | Long soak test, random failure testing |
+| Correctness | Unit, browser, upgrade, random-failure and live Cloudflare checks pass | Multi-hour soak, and the same test against PostgreSQL |
 | Load | 1,000 viewers on one topic, 0.53 s p95, 0 errors, one run | Repeat runs, several regions, more than 1,200 viewers |
 | Security | Tickets, origins, access checks and limits are tested | Independent review |
 | Databases | D1 live on Cloudflare. PostgreSQL locally | Real Neon through Hyperdrive |
 | Adoption | Guide, compiled packages, cross-site and token login | A newcomer who finishes the guide alone |
-| Operations | Runbook, restore steps, optional metrics | Alerts and a practised restore on Cloudflare |
+| Operations | Runbook, restore steps, optional metrics | A connected alert and a practised restore on Cloudflare |
 
 ## Phase A: trust the engine
 
-1. **Soak test.** Several hours of random writes, disconnects, revoked access, Worker deploys and lost notifications. Pass: no stale viewer, no leak, no topic stuck pending.
+1. **Soak test.** The test exists (`tests/soak.test.ts`), runs briefly in CI, and catches deliberately broken builds. Still to do: several hours of random writes, disconnects, revoked access, Worker deploys and lost notifications. Pass: no stale viewer, no leak, no topic stuck pending.
 2. **Neon.** Run the contract, recovery and permission tests on an empty Neon project through Hyperdrive, in both `sweep` modes, and confirm it really sleeps. Pass: same results as local PostgreSQL.
 3. **Restore drill.** Restore a Cloudflare test database to an earlier time with viewers connected, following only the runbook.
-4. **Failure alerts.** Emit one structured event for failed notifications, failed reads and topics pending for over five minutes. Document an alert for each.
+4. **Failure alerts.** Events exist for failed notifications, sweeps, reads and requests. Still to do: connect them to a real alert and rehearse it.
 5. **Independent security review** of tickets, origins, access queries, limits and the CLI.
 
 ## Phase B: cost and scale

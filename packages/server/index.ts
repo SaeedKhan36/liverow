@@ -224,7 +224,11 @@ async function write(
   });
   ctx.waitUntil(
     Promise.all(
-      saved.changes.map((row) => notify(env, row.topic, row.version)),
+      saved.changes.map((row) =>
+        notify(env, row.topic, row.version).catch((error) =>
+          report("sync.notify_failed", error, { topic: row.topic }),
+        ),
+      ),
     ),
   );
   return saved.result;
@@ -241,6 +245,17 @@ async function sweeper(
   );
   if (!res.ok) throw Error("Sweep state unavailable");
   return (await res.json()) as { at: number | null };
+}
+// One JSON line per failure, so log alerts can match on the event name.
+export function report(event: string, error: unknown, detail: object = {}) {
+  console.error(
+    JSON.stringify({
+      event,
+      ...detail,
+      error:
+        error instanceof Error ? (error.stack ?? error.message) : String(error),
+    }),
+  );
 }
 async function notify(env: Env, topic: string, version: number) {
   const res = await env.ROOMS.get(env.ROOMS.idFromName(topic)).fetch(
@@ -443,7 +458,7 @@ export function engine<E extends Env>(app: App<E>) {
         } else throw new Failure(404, "unknown_route");
         return Response.json(result, { headers });
       } catch (e) {
-        if (!(e instanceof Failure)) console.error(e);
+        if (!(e instanceof Failure)) report("sync.request_failed", e, { path });
         return Response.json(
           { error: e instanceof Failure ? e.message : "internal_error" },
           {
@@ -468,8 +483,11 @@ export function engine<E extends Env>(app: App<E>) {
         await Promise.allSettled(
           results.map((r) => notify(env, r.topic, r.version)),
         ).then((items) =>
-          items.forEach((i) => {
-            if (i.status === "rejected") console.error(i.reason);
+          items.forEach((i, n) => {
+            if (i.status === "rejected")
+              report("sync.sweep_failed", i.reason, {
+                topic: results[n].topic,
+              });
           }),
         );
         after = results.at(-1)!.topic;

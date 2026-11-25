@@ -5,6 +5,7 @@ import {
   storeFor,
   queryInfo,
   readGroups,
+  report,
   type App,
   type Env,
   type SubscriptionGroup,
@@ -171,7 +172,7 @@ export function makeRoom<E extends Env>(
           try {
             await this.refresh(targets);
           } catch (e) {
-            console.error(e);
+            report("sync.read_failed", e);
             for (const t of targets)
               this.post(t.ws, t.subId, {
                 type: "error",
@@ -207,7 +208,7 @@ export function makeRoom<E extends Env>(
         } catch (failure) {
           // Rejects when the database itself is unavailable. The minute check then retries.
           await storeFor(app, this.env).clock(topic);
-          console.error(failure);
+          report("sync.read_failed", failure, { topic });
           for (const group of chunk)
             results.push(
               await readGroups(this.env, app, [group]).then(
