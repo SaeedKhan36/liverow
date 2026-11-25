@@ -531,6 +531,7 @@ for (const dialect of ["d1", "postgres"])
               query: "team",
               args: {},
               unchanged,
+              patch: unchanged,
             }),
           );
           return {
@@ -574,6 +575,34 @@ for (const dialect of ["d1", "postgres"])
         const changed = await current.next();
         expect(changed.type).toBe("result");
         expect(JSON.stringify(changed.data)).toContain("Different");
+        await direct(
+          "INSERT INTO tasks VALUES " +
+            Array.from({ length: 30 }, (_, i) => `(${600 + i},'C','Row ${i}')`),
+        );
+        await notify();
+        expect((await current.next()).type).toBe("result");
+        while ((await old.next()).data.length < 30);
+        // One changed row among many is sent alone, and rebuilds the same list.
+        await direct("UPDATE tasks SET title='One' WHERE id=610");
+        await notify();
+        const full = await old.next(),
+          patch = await current.next();
+        expect(patch.type).toBe("patch");
+        expect(JSON.stringify(patch).length).toBeLessThan(
+          JSON.stringify(full).length / 2,
+        );
+        // A newcomer reads a change that was never announced, so the two viewers now differ.
+        await direct("UPDATE tasks SET title='Two' WHERE id=611");
+        const late = await open(true);
+        expect((await late.next()).type).toBe("result");
+        await direct("UPDATE tasks SET title='Three' WHERE id=612");
+        await notify();
+        expect(await late.next()).toMatchObject({ type: "patch" });
+        expect(await current.next()).toMatchObject({
+          type: "result",
+          data: (await old.next()).data,
+        });
+        late.ws.close();
         old.ws.close();
         current.ws.close();
       },

@@ -19,10 +19,10 @@ async function post(path: string, body: unknown) {
   return res.json();
 }
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(check: () => boolean) {
+async function until(stage: string, check: () => boolean, detail = () => "") {
   const deadline = Date.now() + 30000;
   while (!check()) {
-    if (Date.now() > deadline) throw Error("Timed out waiting for viewers");
+    if (Date.now() > deadline) throw Error(`Timed out: ${stage} ${detail()}`);
     await pause(10);
   }
 }
@@ -41,7 +41,10 @@ for (const [count, topics] of sizes) {
     errors: string[] = [];
   const clocks = new Array<number>(count).fill(-1),
     started = new Map<number, number>(),
-    seen = new Set<number>();
+    seen = new Set<number>(),
+    codes = new Set<number>();
+  let closed = 0,
+    leaving = false;
   const states = new Array<string | undefined>(count);
   const open = async (i: number) => {
     const id = 10000 + (i % topics),
@@ -81,8 +84,17 @@ for (const [count, topics] of sizes) {
       states[i] = m.data[0]?.status;
       clocks[i] = m.version;
     };
+    ws.onclose = (e) => {
+      if (leaving) return;
+      closed++;
+      codes.add(e.code);
+    };
     ws.onerror = () => errors.push("socket error");
-    await until(() => clocks[i] >= 0 || errors.length > 0);
+    await until(
+      "first result",
+      () => clocks[i] >= 0 || errors.length > 0,
+      () => `viewer ${i} of ${count}, socket state ${ws.readyState}`,
+    );
   };
   try {
     for (let i = 0; i < count; i += 20) {
@@ -104,11 +116,17 @@ for (const [count, topics] of sizes) {
           });
         }),
       );
-      await until(() => seen.size === count);
+      await until(
+        "update " + wave,
+        () => seen.size === count,
+        () =>
+          `${seen.size} of ${count} seen, ${closed} closed, codes ${[...codes]}`,
+      );
       if (!states.every((s) => s === (wave % 2 ? "received" : "shipped")))
         throw Error("Wrong screen after push");
     }
     // Drop all connections, write while offline, and reconnect in concurrent bursts.
+    leaving = true;
     for (const ws of sockets.splice(0)) ws.close(1000);
     const before = clocks.slice();
     await Promise.all(
@@ -145,6 +163,7 @@ for (const [count, topics] of sizes) {
       }),
     );
   } finally {
+    leaving = true;
     for (const ws of sockets) ws.close();
     await pause(1000);
   }

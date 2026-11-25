@@ -12,7 +12,8 @@
     "typecheck": "tsc -p . && tsc -p packages/cli",
     "test:browser": "playwright test",
     "pack": "bun scripts/pack.ts",
-    "test:upgrade": "bun scripts/upgrade.ts"
+    "test:upgrade": "bun scripts/upgrade.ts",
+    "test:node": "bun scripts/node.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261124.1",
