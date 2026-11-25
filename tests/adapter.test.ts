@@ -1,15 +1,66 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import EmbeddedPostgres from "embedded-postgres";
+import { Client } from "pg";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createServer } from "node:net";
+import { connect, createServer, type Socket } from "node:net";
 import { d1Store, metadata, triggers } from "../packages/d1";
 import { neonStore, postgresMigration } from "../packages/neon";
 import type { Store, Sql, Commit } from "../packages/core";
 const previous = crypto.randomUUID();
+// Point this at a file holding a PostgreSQL URL to run the store tests on that server, inside a
+// temporary database that is created and dropped. Worker tests need a local Hyperdrive and are skipped.
+const file = process.env.LIVEROW_POSTGRES_URL_FILE;
+const external = file && readFileSync(file, "utf8").trim();
+const slow = external ? 10 : 1;
+async function temporaryDatabase(server: string) {
+  const admin = async (sql: string) => {
+    const c = new Client({ connectionString: server });
+    await c.connect();
+    try {
+      await c.query(sql);
+    } finally {
+      await c.end();
+    }
+  };
+  const name = "liverow_test_" + Date.now();
+  await admin(`CREATE DATABASE ${name}`);
+  const url = new URL(server);
+  url.pathname = "/" + name;
+  return {
+    url: url.href,
+    close: () => admin(`DROP DATABASE ${name} WITH (FORCE)`),
+  };
+}
+async function localDatabase() {
+  const dir = mkdtempSync(join(tmpdir(), "liverow-postgres-"));
+  const sock = createServer();
+  await new Promise<void>((r) => sock.listen(0, "127.0.0.1", r));
+  const port = (sock.address() as { port: number }).port;
+  await new Promise<void>((r) => sock.close(() => r()));
+  const embedded = new EmbeddedPostgres({
+    databaseDir: dir,
+    user: "postgres",
+    password: "local-test",
+    port,
+    persistent: false,
+    autoRehydrateSymlinks: true,
+    onLog: () => {},
+    onError: () => {},
+  });
+  await embedded.initialise();
+  await embedded.start();
+  return {
+    url: `postgresql://postgres:local-test@127.0.0.1:${port}/postgres`,
+    close: async () => {
+      await embedded.stop();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
 const rules = {
   tasks: { key: "id", topics: ["team:{team}"] },
   members: { key: "id", topics: ["team:{team}"] },
@@ -59,6 +110,7 @@ for (const dialect of ["d1", "postgres"])
         rmSync(dir, { force: true, recursive: true });
       }
     }
+    let address: string;
     let store: Store,
       stop: () => Promise<void>,
       direct: (sql: string) => Promise<unknown>;
@@ -83,40 +135,24 @@ for (const dialect of ["d1", "postgres"])
         "CREATE TABLE fragile(id integer PRIMARY KEY,team text NOT NULL)",
       ];
       if (pg) {
-        const dir = mkdtempSync(join(tmpdir(), "liverow-postgres-"));
-        const sock = createServer();
-        await new Promise<void>((r) => sock.listen(0, "127.0.0.1", r));
-        const port = (sock.address() as { port: number }).port;
-        await new Promise<void>((r) => sock.close(() => r()));
-        const embedded = new EmbeddedPostgres({
-          databaseDir: dir,
-          user: "postgres",
-          password: "local-test",
-          port,
-          persistent: false,
-          autoRehydrateSymlinks: true,
-          onLog: () => {},
-          onError: () => {},
-        });
-        await embedded.initialise();
-        await embedded.start();
-        const c = embedded.getPgClient();
-        await c.connect();
-        direct = (sql) => c.query(sql);
+        const { url, close } = external
+          ? await temporaryDatabase(external)
+          : await localDatabase();
+        address = url;
+        const c = new Client({ connectionString: url });
+        // A serverless database may close an idle connection. The tests then fail on their own.
+        c.on("error", () => {});
         stop = async () => {
           await runtime?.dispose();
           await c.end();
-          await embedded.stop();
-          rmSync(dir, { recursive: true, force: true });
+          await close();
         };
+        await c.connect();
+        direct = (sql) => c.query(sql);
         for (const sql of tables) await direct(sql);
         await direct(postgresMigration(rules));
-        runtime = worker(
-          `postgresql://postgres:local-test@127.0.0.1:${port}/postgres`,
-        );
-        store = neonStore({
-          connectionString: `postgresql://postgres:local-test@127.0.0.1:${port}/postgres`,
-        });
+        if (!external) runtime = worker(url);
+        store = neonStore({ connectionString: url });
       } else {
         const mf = (runtime = worker());
         stop = () => mf.dispose();
@@ -130,8 +166,8 @@ for (const dialect of ["d1", "postgres"])
           await direct(sql);
         store = d1Store(db as unknown as D1Database);
       }
-    }, 45000);
-    afterAll(async () => stop?.());
+    }, 45000 * slow);
+    afterAll(async () => stop?.(), 60000);
     test("concurrent retry, guarded rollback, and recovery of direct writes", async () => {
       const m = commit("one", [["INSERT INTO tasks VALUES(1,'A','Task')"]]);
       const outcomes = await Promise.all(
@@ -178,355 +214,385 @@ for (const dialect of ["d1", "postgres"])
       await store.acknowledge(topic, epoch, 5);
       expect((await store.clock(topic))?.acked).toBe(3);
     });
-    test("concurrent writers to one topic all commit in order", async () => {
-      const outcomes = await Promise.all(
-        Array.from({ length: 20 }, (_, i) =>
-          store.commit(
-            commit("hot" + i, [
-              [`INSERT INTO tasks VALUES(${100 + i},'H','Hot')`],
-            ]),
-          ),
-        ),
-      );
-      expect(
-        outcomes
-          .flatMap((o) => o.changes.map((c) => c.version))
-          .sort((a, b) => a - b),
-      ).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
-    }, 30000);
-    test("room rechecks team membership after hibernation and denies a revoked reader", async () => {
-      await direct("INSERT INTO tasks VALUES(7,'C','Private task')");
-      await direct("INSERT INTO members VALUES(7,'C','reader')");
-      const origin = "http://localhost";
-      const post = (path: string) =>
-        runtime.dispatchFetch(origin + "/sync/" + path, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: "team", args: {} }),
-        });
-      const ticket = (await (await post("ticket")).json()) as {
-        ticket: string;
-      };
-      const ws = (
-        await runtime.dispatchFetch(origin + "/sync/socket", {
-          headers: {
-            Origin: origin,
-            Upgrade: "websocket",
-            "Sec-WebSocket-Protocol": ticket.ticket,
-          },
-        })
-      ).webSocket!;
-      ws.accept();
-      const closed = new Promise<number>((resolve) =>
-        ws.addEventListener("close", (e) => resolve(e.code), { once: true }),
-      );
-      const heartbeat = new Promise<string>((resolve) =>
-        ws.addEventListener("message", (e) => resolve(String(e.data)), {
-          once: true,
-        }),
-      );
-      ws.send("ping");
-      expect(await heartbeat).toBe("pong");
-      const next = () =>
-        new Promise<any>((resolve) =>
-          ws.addEventListener(
-            "message",
-            (e) => resolve(JSON.parse(String(e.data))),
-            { once: true },
+    test(
+      "concurrent writers to one topic all commit in order",
+      async () => {
+        const writers = external ? 20 : 40;
+        const outcomes = await Promise.all(
+          Array.from({ length: writers }, (_, i) =>
+            store.commit(
+              commit("hot" + i, [
+                [`INSERT INTO tasks VALUES(${100 + i},'H','Hot')`],
+              ]),
+            ),
           ),
         );
-      let message = next();
-      ws.send(
-        JSON.stringify({
-          v: 1,
-          subId: "team",
-          type: "subscribe",
-          query: "team",
-          args: {},
-        }),
-      );
-      expect(await message).toMatchObject({
-        type: "result",
-        data: [{ title: "Private task" }],
-      });
-      // A query that fails in SQL must not hold back the healthy one in the same room.
-      message = next();
-      ws.send(
-        JSON.stringify({
-          v: 1,
-          subId: "bad",
-          type: "subscribe",
-          query: "broken",
-          args: {},
-        }),
-      );
-      expect(await message).toMatchObject({
-        subId: "bad",
-        type: "result",
-      });
-      await direct("DROP TABLE fragile");
-      const both: any[] = [];
-      const collected = new Promise<void>((resolve) =>
-        ws.addEventListener("message", function listen(e) {
-          both.push(JSON.parse(String(e.data)));
-          if (both.length < 2) return;
-          ws.removeEventListener("message", listen as any);
-          resolve();
-        }),
-      );
-      await direct("UPDATE tasks SET title='Healthy' WHERE id=7");
-      const rooms = await runtime.getDurableObjectNamespace("ROOMS");
-      await rooms.get(rooms.idFromName("team:43")).fetch("http://room/notify", {
-        method: "POST",
-        body: JSON.stringify({ topic: "team:43", version: 3 }),
-      });
-      await collected;
-      expect(both.find((m) => m.subId === "team")).toMatchObject({
-        type: "result",
-        data: [{ title: "Healthy" }],
-      });
-      expect(both.find((m) => m.subId === "bad")).toMatchObject({
-        type: "error",
-        retryable: true,
-      });
-      expect(await store.pending("team:42")).not.toContainEqual(
-        expect.objectContaining({ topic: "team:43" }),
-      );
-      await runtime.unsafeEvictDurableObject("teams", "SyncRoom", {
-        name: "team:43",
-        webSockets: "hibernate",
-      });
-      await direct("DELETE FROM members WHERE id=7");
-      message = next();
-      const ns = await runtime.getDurableObjectNamespace("ROOMS");
-      await ns.get(ns.idFromName("team:43")).fetch("http://room/notify", {
-        method: "POST",
-        body: JSON.stringify({ topic: "team:43", version: 4 }),
-      });
-      expect(await message).toMatchObject({ type: "denied" });
-      expect(await closed).toBe(4003);
-      expect((await post("read")).status).toBe(403);
-      expect((await post("ticket")).status).toBe(403);
-      await direct("INSERT INTO members VALUES(7,'C','reader')");
-      expect((await post("ticket")).status).toBe(200);
-      ws.close();
-    }, 30000);
-    test("idle mode checks after writes, recovers, then leaves the database alone", async () => {
-      const sweep = async () =>
-        (await runtime.getWorker()).scheduled({ cron: "* * * * *" });
-      const rooms = await runtime.getDurableObjectNamespace("ROOMS");
-      const state = (method: string, at?: number) =>
-        rooms
-          .get(rooms.idFromName("\0sweep"))
-          .fetch("http://room/sweep", {
-            method,
-            body: at === undefined ? undefined : JSON.stringify({ at }),
-          })
-          .then((r) => r.json() as Promise<{ at: number | null }>);
-      const pending = async () => (await store.pending(null)).length;
-      await direct("INSERT INTO tasks VALUES(900,'Q','Direct')");
-      const waiting = await pending();
-      expect(waiting).toBeGreaterThan(0);
-      await sweep();
-      expect(await pending()).toBe(waiting);
-      // A write whose notification was lost: armed, then found by the next check.
-      const old = Date.now() - 300000;
-      await state("POST", old);
-      await sweep();
-      expect(await pending()).toBe(0);
-      expect((await state("GET")).at).toBe(old);
-      await sweep();
-      expect((await state("GET")).at).toBe(null);
-      await direct("UPDATE tasks SET title='Again' WHERE id=900");
-      await sweep();
-      expect(await pending()).toBe(1);
-      const res = await runtime.dispatchFetch("http://localhost/sync/mutate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: "add",
-          args: { id: 901 },
-          mutationId: "idle",
-        }),
-      });
-      expect(res.status).toBe(200);
-      const at = (await state("GET")).at!;
-      expect(at).toBeGreaterThan(old);
-      await sweep();
-      expect(await pending()).toBe(0);
-      // A finished check must not clear a newer write, and a recent write stays armed.
-      await state("DELETE", at - 1);
-      await sweep();
-      expect((await state("GET")).at).toBe(at);
-    }, 30000);
-    test("another allowed site can read and connect, and no other site can", async () => {
-      await direct("INSERT INTO members VALUES(70,'C','reader')");
-      const site = "https://app.example";
-      const call = (origin: string, method = "POST") =>
-        runtime.dispatchFetch("http://localhost/sync/ticket", {
-          method,
-          headers: { Origin: origin, "Content-Type": "application/json" },
-          body:
-            method === "POST"
-              ? JSON.stringify({ name: "team", args: {} })
-              : undefined,
-        });
-      const allow = "Access-Control-Allow-Origin";
-      const preflight = await call(site, "OPTIONS");
-      expect(preflight.status).toBe(204);
-      expect(preflight.headers.get(allow)).toBe(site);
-      for (const origin of ["https://evil.example", site + ".evil", "null"]) {
-        const refused = await call(origin);
-        expect(refused.status).toBe(403);
-        expect(refused.headers.get(allow)).toBe(null);
-        expect((await call(origin, "OPTIONS")).status).toBe(403);
-      }
-      const res = await call(site);
-      expect(res.headers.get(allow)).toBe(site);
-      const { ticket } = (await res.json()) as { ticket: string };
-      const connect = (origin: string) =>
-        runtime.dispatchFetch("http://localhost/sync/socket", {
-          headers: {
-            Origin: origin,
-            Upgrade: "websocket",
-            "Sec-WebSocket-Protocol": ticket,
-          },
-        });
-      // A ticket works only on the site it was issued to.
-      expect((await connect("http://localhost")).status).toBe(403);
-      expect((await connect("https://evil.example")).status).toBe(403);
-      const ok = await connect(site);
-      expect(ok.status).toBe(101);
-      ok.webSocket!.accept();
-      ok.webSocket!.close();
-    });
-    test("a ticket signed with the previous secret still connects during rotation", async () => {
-      const ticket = async (secret: string) => {
-        const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64url");
-        const payload = b64(
-          new TextEncoder().encode(
-            JSON.stringify({
-              user: { id: "reader", expires: Date.now() + 60000 },
-              topic: "team:43",
-              origin: "http://localhost",
-              until: Date.now() + 60000,
-            }),
-          ),
-        );
-        const key = await crypto.subtle.importKey(
-          "raw",
-          new TextEncoder().encode(secret),
-          { name: "HMAC", hash: "SHA-256" },
-          false,
-          ["sign"],
-        );
-        const sig = await crypto.subtle.sign(
-          "HMAC",
-          key,
-          new TextEncoder().encode(payload),
-        );
-        return payload + "." + b64(new Uint8Array(sig));
-      };
-      const connect = async (secret: string) =>
-        runtime.dispatchFetch("http://localhost/sync/socket", {
-          headers: {
-            Origin: "http://localhost",
-            Upgrade: "websocket",
-            "Sec-WebSocket-Protocol": await ticket(secret),
-          },
-        });
-      const ok = await connect(previous);
-      expect(ok.status).toBe(101);
-      ok.webSocket!.accept();
-      ok.webSocket!.close();
-      expect((await connect(crypto.randomUUID())).status).toBe(403);
-    });
-    test("an unchanged result is confirmed without resending it, only to clients that ask", async () => {
-      await direct("INSERT INTO tasks VALUES(500,'C','Same')");
-      await direct("DELETE FROM members WHERE team='C' AND principal='reader'");
-      await direct("INSERT INTO members VALUES(501,'C','reader')");
-      const origin = "http://localhost";
-      const rooms = await runtime.getDurableObjectNamespace("ROOMS");
-      const notify = () =>
-        rooms.get(rooms.idFromName("team:43")).fetch("http://room/notify", {
-          method: "POST",
-          body: JSON.stringify({ topic: "team:43" }),
-        });
-      const open = async (unchanged?: boolean) => {
-        const res = await runtime.dispatchFetch(origin + "/sync/ticket", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: "team", args: {} }),
-        });
-        const { ticket } = (await res.json()) as { ticket: string };
+        expect(
+          outcomes
+            .flatMap((o) => o.changes.map((c) => c.version))
+            .sort((a, b) => a - b),
+        ).toEqual(Array.from({ length: writers }, (_, i) => i + 1));
+      },
+      30000 * slow,
+    );
+    test.skipIf(pg && external)(
+      "room rechecks team membership after hibernation and denies a revoked reader",
+      async () => {
+        await direct("INSERT INTO tasks VALUES(7,'C','Private task')");
+        await direct("INSERT INTO members VALUES(7,'C','reader')");
+        const origin = "http://localhost";
+        const post = (path: string) =>
+          runtime.dispatchFetch(origin + "/sync/" + path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "team", args: {} }),
+          });
+        const ticket = (await (await post("ticket")).json()) as {
+          ticket: string;
+        };
         const ws = (
           await runtime.dispatchFetch(origin + "/sync/socket", {
             headers: {
               Origin: origin,
               Upgrade: "websocket",
-              "Sec-WebSocket-Protocol": ticket,
+              "Sec-WebSocket-Protocol": ticket.ticket,
             },
           })
         ).webSocket!;
-        const seen: any[] = [];
         ws.accept();
-        ws.addEventListener("message", (e) =>
-          seen.push(JSON.parse(String(e.data))),
+        const closed = new Promise<number>((resolve) =>
+          ws.addEventListener("close", (e) => resolve(e.code), { once: true }),
         );
+        const heartbeat = new Promise<string>((resolve) =>
+          ws.addEventListener("message", (e) => resolve(String(e.data)), {
+            once: true,
+          }),
+        );
+        ws.send("ping");
+        expect(await heartbeat).toBe("pong");
+        const next = () =>
+          new Promise<any>((resolve) =>
+            ws.addEventListener(
+              "message",
+              (e) => resolve(JSON.parse(String(e.data))),
+              { once: true },
+            ),
+          );
+        let message = next();
         ws.send(
           JSON.stringify({
             v: 1,
-            subId: "s",
+            subId: "team",
             type: "subscribe",
             query: "team",
             args: {},
-            unchanged,
           }),
         );
-        return {
-          ws,
-          next: () =>
-            vi
-              .waitFor(() => expect(seen.length).toBeGreaterThan(0))
-              .then(() => seen.shift()),
+        expect(await message).toMatchObject({
+          type: "result",
+          data: [{ title: "Private task" }],
+        });
+        // A query that fails in SQL must not hold back the healthy one in the same room.
+        message = next();
+        ws.send(
+          JSON.stringify({
+            v: 1,
+            subId: "bad",
+            type: "subscribe",
+            query: "broken",
+            args: {},
+          }),
+        );
+        expect(await message).toMatchObject({
+          subId: "bad",
+          type: "result",
+        });
+        await direct("DROP TABLE fragile");
+        const both: any[] = [];
+        const collected = new Promise<void>((resolve) =>
+          ws.addEventListener("message", function listen(e) {
+            both.push(JSON.parse(String(e.data)));
+            if (both.length < 2) return;
+            ws.removeEventListener("message", listen as any);
+            resolve();
+          }),
+        );
+        await direct("UPDATE tasks SET title='Healthy' WHERE id=7");
+        const rooms = await runtime.getDurableObjectNamespace("ROOMS");
+        await rooms
+          .get(rooms.idFromName("team:43"))
+          .fetch("http://room/notify", {
+            method: "POST",
+            body: JSON.stringify({ topic: "team:43", version: 3 }),
+          });
+        await collected;
+        expect(both.find((m) => m.subId === "team")).toMatchObject({
+          type: "result",
+          data: [{ title: "Healthy" }],
+        });
+        expect(both.find((m) => m.subId === "bad")).toMatchObject({
+          type: "error",
+          retryable: true,
+        });
+        expect(await store.pending("team:42")).not.toContainEqual(
+          expect.objectContaining({ topic: "team:43" }),
+        );
+        await runtime.unsafeEvictDurableObject("teams", "SyncRoom", {
+          name: "team:43",
+          webSockets: "hibernate",
+        });
+        await direct("DELETE FROM members WHERE id=7");
+        message = next();
+        const ns = await runtime.getDurableObjectNamespace("ROOMS");
+        await ns.get(ns.idFromName("team:43")).fetch("http://room/notify", {
+          method: "POST",
+          body: JSON.stringify({ topic: "team:43", version: 4 }),
+        });
+        expect(await message).toMatchObject({ type: "denied" });
+        expect(await closed).toBe(4003);
+        expect((await post("read")).status).toBe(403);
+        expect((await post("ticket")).status).toBe(403);
+        await direct("INSERT INTO members VALUES(7,'C','reader')");
+        expect((await post("ticket")).status).toBe(200);
+        ws.close();
+      },
+      30000 * slow,
+    );
+    test.skipIf(pg && external)(
+      "idle mode checks after writes, recovers, then leaves the database alone",
+      async () => {
+        const sweep = async () =>
+          (await runtime.getWorker()).scheduled({ cron: "* * * * *" });
+        const rooms = await runtime.getDurableObjectNamespace("ROOMS");
+        const state = (method: string, at?: number) =>
+          rooms
+            .get(rooms.idFromName("\0sweep"))
+            .fetch("http://room/sweep", {
+              method,
+              body: at === undefined ? undefined : JSON.stringify({ at }),
+            })
+            .then((r) => r.json() as Promise<{ at: number | null }>);
+        const pending = async () => (await store.pending(null)).length;
+        await direct("INSERT INTO tasks VALUES(900,'Q','Direct')");
+        const waiting = await pending();
+        expect(waiting).toBeGreaterThan(0);
+        await sweep();
+        expect(await pending()).toBe(waiting);
+        // A write whose notification was lost: armed, then found by the next check.
+        const old = Date.now() - 300000;
+        await state("POST", old);
+        await sweep();
+        expect(await pending()).toBe(0);
+        expect((await state("GET")).at).toBe(old);
+        await sweep();
+        expect((await state("GET")).at).toBe(null);
+        await direct("UPDATE tasks SET title='Again' WHERE id=900");
+        await sweep();
+        expect(await pending()).toBe(1);
+        const res = await runtime.dispatchFetch(
+          "http://localhost/sync/mutate",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              name: "add",
+              args: { id: 901 },
+              mutationId: "idle",
+            }),
+          },
+        );
+        expect(res.status).toBe(200);
+        const at = (await state("GET")).at!;
+        expect(at).toBeGreaterThan(old);
+        await sweep();
+        expect(await pending()).toBe(0);
+        // A finished check must not clear a newer write, and a recent write stays armed.
+        await state("DELETE", at - 1);
+        await sweep();
+        expect((await state("GET")).at).toBe(at);
+      },
+      30000 * slow,
+    );
+    test.skipIf(pg && external)(
+      "another allowed site can read and connect, and no other site can",
+      async () => {
+        await direct("INSERT INTO members VALUES(70,'C','reader')");
+        const site = "https://app.example";
+        const call = (origin: string, method = "POST") =>
+          runtime.dispatchFetch("http://localhost/sync/ticket", {
+            method,
+            headers: { Origin: origin, "Content-Type": "application/json" },
+            body:
+              method === "POST"
+                ? JSON.stringify({ name: "team", args: {} })
+                : undefined,
+          });
+        const allow = "Access-Control-Allow-Origin";
+        const preflight = await call(site, "OPTIONS");
+        expect(preflight.status).toBe(204);
+        expect(preflight.headers.get(allow)).toBe(site);
+        for (const origin of ["https://evil.example", site + ".evil", "null"]) {
+          const refused = await call(origin);
+          expect(refused.status).toBe(403);
+          expect(refused.headers.get(allow)).toBe(null);
+          expect((await call(origin, "OPTIONS")).status).toBe(403);
+        }
+        const res = await call(site);
+        expect(res.headers.get(allow)).toBe(site);
+        const { ticket } = (await res.json()) as { ticket: string };
+        const connect = (origin: string) =>
+          runtime.dispatchFetch("http://localhost/sync/socket", {
+            headers: {
+              Origin: origin,
+              Upgrade: "websocket",
+              "Sec-WebSocket-Protocol": ticket,
+            },
+          });
+        // A ticket works only on the site it was issued to.
+        expect((await connect("http://localhost")).status).toBe(403);
+        expect((await connect("https://evil.example")).status).toBe(403);
+        const ok = await connect(site);
+        expect(ok.status).toBe(101);
+        ok.webSocket!.accept();
+        ok.webSocket!.close();
+      },
+    );
+    test.skipIf(pg && external)(
+      "a ticket signed with the previous secret still connects during rotation",
+      async () => {
+        const ticket = async (secret: string) => {
+          const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64url");
+          const payload = b64(
+            new TextEncoder().encode(
+              JSON.stringify({
+                user: { id: "reader", expires: Date.now() + 60000 },
+                topic: "team:43",
+                origin: "http://localhost",
+                until: Date.now() + 60000,
+              }),
+            ),
+          );
+          const key = await crypto.subtle.importKey(
+            "raw",
+            new TextEncoder().encode(secret),
+            { name: "HMAC", hash: "SHA-256" },
+            false,
+            ["sign"],
+          );
+          const sig = await crypto.subtle.sign(
+            "HMAC",
+            key,
+            new TextEncoder().encode(payload),
+          );
+          return payload + "." + b64(new Uint8Array(sig));
         };
-      };
-      const old = await open(),
-        current = await open(true);
-      const first = await current.next();
-      expect(first.type).toBe("result");
-      expect((await old.next()).type).toBe("result");
-      // The topic changes, but this query's rows do not.
-      const unrelated = (id: number) =>
-        direct(`INSERT INTO members VALUES(${id},'C','other${id}')`);
-      await unrelated(502);
-      await notify();
-      const same = await current.next();
-      expect(same).toMatchObject({ type: "current", base: first.version });
-      expect(same.version).toBeGreaterThan(first.version);
-      expect(same.data).toBeUndefined();
-      expect(await old.next()).toMatchObject({
-        type: "result",
-        version: same.version,
-        data: first.data,
-      });
-      // Hibernation keeps what was sent.
-      await runtime.unsafeEvictDurableObject("teams", "SyncRoom", {
-        name: "team:43",
-        webSockets: "hibernate",
-      });
-      await unrelated(503);
-      await notify();
-      const later = await current.next();
-      expect(later).toMatchObject({ type: "current", base: same.version });
-      await direct("UPDATE tasks SET title='Different' WHERE id=500");
-      await notify();
-      const changed = await current.next();
-      expect(changed.type).toBe("result");
-      expect(JSON.stringify(changed.data)).toContain("Different");
-      old.ws.close();
-      current.ws.close();
-    }, 30000);
+        const connect = async (secret: string) =>
+          runtime.dispatchFetch("http://localhost/sync/socket", {
+            headers: {
+              Origin: "http://localhost",
+              Upgrade: "websocket",
+              "Sec-WebSocket-Protocol": await ticket(secret),
+            },
+          });
+        const ok = await connect(previous);
+        expect(ok.status).toBe(101);
+        ok.webSocket!.accept();
+        ok.webSocket!.close();
+        expect((await connect(crypto.randomUUID())).status).toBe(403);
+      },
+    );
+    test.skipIf(pg && external)(
+      "an unchanged result is confirmed without resending it, only to clients that ask",
+      async () => {
+        await direct("INSERT INTO tasks VALUES(500,'C','Same')");
+        await direct(
+          "DELETE FROM members WHERE team='C' AND principal='reader'",
+        );
+        await direct("INSERT INTO members VALUES(501,'C','reader')");
+        const origin = "http://localhost";
+        const rooms = await runtime.getDurableObjectNamespace("ROOMS");
+        const notify = () =>
+          rooms.get(rooms.idFromName("team:43")).fetch("http://room/notify", {
+            method: "POST",
+            body: JSON.stringify({ topic: "team:43" }),
+          });
+        const open = async (unchanged?: boolean) => {
+          const res = await runtime.dispatchFetch(origin + "/sync/ticket", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "team", args: {} }),
+          });
+          const { ticket } = (await res.json()) as { ticket: string };
+          const ws = (
+            await runtime.dispatchFetch(origin + "/sync/socket", {
+              headers: {
+                Origin: origin,
+                Upgrade: "websocket",
+                "Sec-WebSocket-Protocol": ticket,
+              },
+            })
+          ).webSocket!;
+          const seen: any[] = [];
+          ws.accept();
+          ws.addEventListener("message", (e) =>
+            seen.push(JSON.parse(String(e.data))),
+          );
+          ws.send(
+            JSON.stringify({
+              v: 1,
+              subId: "s",
+              type: "subscribe",
+              query: "team",
+              args: {},
+              unchanged,
+            }),
+          );
+          return {
+            ws,
+            next: () =>
+              vi
+                .waitFor(() => expect(seen.length).toBeGreaterThan(0))
+                .then(() => seen.shift()),
+          };
+        };
+        const old = await open(),
+          current = await open(true);
+        const first = await current.next();
+        expect(first.type).toBe("result");
+        expect((await old.next()).type).toBe("result");
+        // The topic changes, but this query's rows do not.
+        const unrelated = (id: number) =>
+          direct(`INSERT INTO members VALUES(${id},'C','other${id}')`);
+        await unrelated(502);
+        await notify();
+        const same = await current.next();
+        expect(same).toMatchObject({ type: "current", base: first.version });
+        expect(same.version).toBeGreaterThan(first.version);
+        expect(same.data).toBeUndefined();
+        expect(await old.next()).toMatchObject({
+          type: "result",
+          version: same.version,
+          data: first.data,
+        });
+        // Hibernation keeps what was sent.
+        await runtime.unsafeEvictDurableObject("teams", "SyncRoom", {
+          name: "team:43",
+          webSockets: "hibernate",
+        });
+        await unrelated(503);
+        await notify();
+        const later = await current.next();
+        expect(later).toMatchObject({ type: "current", base: same.version });
+        await direct("UPDATE tasks SET title='Different' WHERE id=500");
+        await notify();
+        const changed = await current.next();
+        expect(changed.type).toBe("result");
+        expect(JSON.stringify(changed.data)).toContain("Different");
+        old.ws.close();
+        current.ws.close();
+      },
+      30000 * slow,
+    );
     test("a refused guard writes nothing at all", async () => {
       const before = (await store.clock(topic))?.version;
       const refusals = pg
@@ -549,4 +615,37 @@ for (const dialect of ["d1", "postgres"])
       ]);
       expect((await store.commit(ok)).changes).toHaveLength(1);
     });
+    test.runIf(pg && !external)(
+      "a connection that never confirms closing does not hold up a save",
+      async () => {
+        const target = new URL(address);
+        const sockets: Socket[] = [];
+        // Forwards data but never the end of the stream, like a lost close reply.
+        const proxy = createServer({ allowHalfOpen: true }, (near) => {
+          const far = connect(Number(target.port), target.hostname);
+          sockets.push(near, far);
+          for (const s of [near, far]) s.on("error", () => {});
+          near.pipe(far, { end: false });
+          far.pipe(near, { end: false });
+        });
+        await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
+        try {
+          const via = new URL(address);
+          via.port = String((proxy.address() as { port: number }).port);
+          const save = neonStore({ connectionString: via.href }).commit(
+            commit("half-open", [
+              ["INSERT INTO tasks VALUES(970,'Y','Half open')"],
+            ]),
+          );
+          const late = new Promise((r) => setTimeout(r, 3000, "stuck"));
+          expect(await Promise.race([save, late])).toMatchObject({
+            result: { id: "half-open" },
+          });
+        } finally {
+          for (const s of sockets) s.destroy();
+          await new Promise((r) => proxy.close(r));
+        }
+      },
+      10000,
+    );
   });

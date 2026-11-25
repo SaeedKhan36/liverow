@@ -11,16 +11,16 @@ A permitted viewer ends up with the right screen, no private data reaches anyone
 | Area | Evidence | Still missing |
 |---|---|---|
 | Correctness | Unit, browser, upgrade, random-failure and live Cloudflare checks pass | A soak of several hours in one run, and the same test against PostgreSQL |
-| Load | 1,000 viewers on one topic, 0.53 s p95, 0 errors, one run | Repeat runs, several regions, more than 1,200 viewers |
+| Load | 1,000 viewers on one topic, 0.30 and 0.53 s p95 in two runs, 0 errors | Repeat runs, several regions, more than 1,200 viewers |
 | Security | Tickets, origins, access checks and limits are tested | Independent review |
-| Databases | D1 live on Cloudflare. PostgreSQL locally | Real Neon through Hyperdrive |
+| Databases | D1 live on Cloudflare. PostgreSQL locally. Store tests on real Neon | Neon through Hyperdrive |
 | Adoption | Guide, compiled packages, cross-site and token login | A newcomer who finishes the guide alone |
 | Operations | Runbook, restore steps, optional metrics | A connected alert, and a restore practised by someone new |
 
 ## Phase A: trust the engine
 
 1. **Soak test.** The test exists (`tests/soak.test.ts`), runs briefly in CI, and catches deliberately broken builds. Three local 20-minute runs (2,271 rounds, about 91,000 actions) passed on 2026-11-25. Still to do: several hours of random writes, disconnects, revoked access, Worker deploys and lost notifications. Pass: no stale viewer, no leak, no topic stuck pending.
-2. **Neon.** Run the contract, recovery and permission tests on an empty Neon project through Hyperdrive, in both `sweep` modes, and confirm it really sleeps. Pass: same results as local PostgreSQL.
+2. **Neon.** The store tests pass on real Neon, after fixing two faults they found. Still to do: run the contract, recovery and permission tests on an empty Neon project through Hyperdrive, in both `sweep` modes, and confirm it really sleeps. Pass: same results as local PostgreSQL.
 3. **Restore drill.** Done on 2026-11-25 with 20 viewers. It showed that viewers stay out of date until the epoch changes, so the runbook now says so. Still to do: one by a person who did not write it.
 4. **Failure alerts.** Events exist for failed notifications, sweeps, reads and requests. Still to do: connect them to a real alert and rehearse it.
 5. **Independent security review** of tickets, origins, access queries, limits and the CLI.
@@ -30,9 +30,9 @@ A permitted viewer ends up with the right screen, no private data reaches anyone
 Measure before changing anything. Current limits to work on, largest first:
 
 1. **One room holds 1,200 viewers.** Split a busy topic into parts (`topic#0…N`), each with its own handled version. Pass: 5,000 viewers within 1 second p95.
-2. **Every change sends the full result to every viewer.** Done: unchanged results are confirmed without resending, and a result is encoded once for all its viewers. Still to do: measure it on the load test, then consider row differences.
+2. **Every change sends the full result to every viewer.** Done: unchanged results are confirmed without resending, and a result is encoded once for all its viewers. On the next load test, p95 at 1,000 viewers fell from 533 to 298 ms. Still to do: repeat runs, then consider row differences.
 3. **D1 rows written per save.** Cut from 15 to 10 for an edit of one row with one guard and one topic, including the acknowledgement. Next: make the debugging log optional once saves no longer depend on it.
-4. **Reconnecting 1,000 viewers took about 15 seconds** from one computer. Repeat from several regions to separate network time from engine time.
+4. **Reconnecting 1,000 viewers took 10 to 17 seconds** from one computer. Repeat from several regions to separate network time from engine time.
 5. **Cost table.** Publish measured rows, requests and active time for 100, 1,000 and 10,000 viewers.
 
 ## Phase C: developer experience

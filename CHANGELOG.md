@@ -4,7 +4,6 @@
 
 - The minute check reads a small index instead of every topic. Run `liverow generate` to get the new migration. The previous server works with it, and this server works before it is applied.
 - Optional `sweep: "after-writes"` lets an idle Neon database sleep.
-- PostgreSQL saves retry longer when many writers share a topic.
 - `liverow init` creates a complete app with a page, scripts and a private local key.
 - `origins` allows named other sites, and the client accepts `headers` for token login.
 - `SYNC_SECRET_PREVIOUS` allows rotating the signing secret without refusing connections.
@@ -17,6 +16,7 @@
 - Unchanged results are confirmed without resending them. Older clients still receive full results.
 - `defineApp` and `Api` give the client typed names, arguments, rows and results.
 - New apps turn off public preview addresses.
+- PostgreSQL: writers that collide take turns instead of running out of retries, a lost close reply no longer holds up a save, and stuck connections and queries fail.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

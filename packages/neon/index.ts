@@ -60,40 +60,47 @@ export function postgresMigration(rules: Rules) {
 
 export function neonStore(binding: { connectionString: string }): Store {
   async function connected<T>(run: (c: Client) => Promise<T>) {
-    const c = new Client({ connectionString: binding.connectionString });
+    const c = new Client({
+      connectionString: binding.connectionString,
+      // Fail a stuck connection or query, so the caller can retry. Saves are safe to repeat.
+      connectionTimeoutMillis: 10000,
+      query_timeout: 30000,
+    });
+    // A connection lost between queries is reported here. The next query then fails normally.
+    c.on("error", () => {});
     try {
       await c.connect();
       return await run(c);
     } finally {
-      await c.end();
+      // The work is already settled. A lost close reply must not hold up its result.
+      void c.end().catch(() => {});
     }
   }
   async function transaction<T>(mode: string, run: (c: Client) => Promise<T>) {
-    // Writers to one topic conflict by design, so spread retries widely enough for a burst to drain.
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await connected(async (c) => {
+    return connected(async (c) => {
+      for (let attempt = 0; ; attempt++) {
+        try {
           await c.query("BEGIN " + mode);
-          try {
-            const value = await run(c);
-            await c.query("COMMIT");
-            return value;
-          } catch (error) {
-            await c.query("ROLLBACK");
-            throw error;
-          }
-        });
-      } catch (e) {
-        if (
-          attempt >= 14 ||
-          !["40P01", "40001"].includes((e as { code: string }).code)
-        )
-          throw e;
-        await new Promise((r) =>
-          setTimeout(r, 5 + Math.random() * Math.min(500, 20 * 2 ** attempt)),
-        );
+          // Writers that already collided take turns, or a burst on one topic would keep colliding.
+          // LOCK TABLE runs before the snapshot is taken, so the turn starts from fresh data.
+          // Readers are not blocked, and the engine never writes this table.
+          if (attempt && !mode.includes("READ ONLY"))
+            await c.query("LOCK TABLE _sync_meta IN EXCLUSIVE MODE");
+          const value = await run(c);
+          await c.query("COMMIT");
+          return value;
+        } catch (e) {
+          // A failed rollback means the connection is gone. Report the first error.
+          await c.query("ROLLBACK").catch(() => {});
+          if (
+            attempt >= 14 ||
+            !["40P01", "40001"].includes((e as { code: string }).code)
+          )
+            throw e;
+          await new Promise((r) => setTimeout(r, Math.random() * 20));
+        }
       }
-    }
+    });
   }
   const run = (c: Client, [sql, ...params]: Sql) => c.query(sql, params);
   return {

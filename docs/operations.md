@@ -48,14 +48,16 @@ Rehearsed on 2026-11-25 with 20 viewers connected: the restore took 4 seconds, t
 
 Use a dedicated shop database. The harness mutates order IDs 10000–10049, opens up to 1,000 sockets, runs three update waves per scenario, and reports observed delivery p95. Set `LIVEROW_EDITOR_PASSWORD` in the test process environment. Run `bun tests/load.ts http://127.0.0.1:8891` from the repository root against the local shop. Before a cloud run, approve the target account, resources and cost ceiling. Record geographic placement, load-generator location, p95, failures, D1 row counts and Durable Object active time. Exercise mass reconnection before making a production capacity claim.
 
-Measured on the Workers Free plan on 2026-11-24, D1 region APAC, one load generator, 0 errors:
+Measured on the Workers Free plan, D1 region APAC, one load generator, one run per date, 0 errors:
 
-| Viewers | Topics | Update p95 | All reconnected |
-|---|---|---|---|
-| 100 | 1 | 197 ms | 1.8 s |
-| 500 | 1 | 264 ms | 9.3 s |
-| 1,000 | 1 | 533 ms | 16.7 s |
-| 1,000 | 50 | 525 ms | 15.2 s |
+| Viewers | Topics | Update p95, 2026-11-24 | 2026-11-25 | All reconnected, 2026-11-24 | 2026-11-25 |
+|---|---|---|---|---|---|
+| 100 | 1 | 197 ms | 221 ms | 1.8 s | 2.0 s |
+| 500 | 1 | 264 ms | 264 ms | 9.3 s | 4.0 s |
+| 1,000 | 1 | 533 ms | 298 ms | 16.7 s | 10.5 s |
+| 1,000 | 50 | 525 ms | 392 ms | 15.2 s | 13.0 s |
+
+The second run used about 10,700 Worker requests, 15,800 Durable Object requests, 22,400 D1 rows read and 2,200 rows written, including a short smoke test. Network conditions differ between runs, so treat the comparison as a direction, not a guarantee.
 
 A new minute schedule took about 10 minutes to start after the first deployment. Cloudflare allows up to 15.
 
@@ -63,7 +65,9 @@ A new minute schedule took about 10 minutes to start after the first deployment.
 
 Use `postgresMigration(rules)` from `@liverow/neon` to generate PostgreSQL tracking SQL after the application tables exist. Apply it in a migration transaction. Explicitly remove old triggers when dropping tracking for a table. Configure a Hyperdrive binding to Neon with query caching disabled and enable Worker Node.js compatibility. Supply `store: env => neonStore(env.HYPERDRIVE)` in your app. Use PostgreSQL positional parameters and PostgreSQL access queries. Workers, rooms, snapshots and clients use the same engine protocol.
 
-The adapter locks topic rows through commit, retries serialization failures and deadlocks, and reads access, data and clocks inside a repeatable-read transaction. The local contract suite exercises a real ephemeral PostgreSQL process.
+The adapter locks topic rows through commit, retries serialization failures and deadlocks, and reads access, data and clocks inside a repeatable-read transaction. The local contract suite exercises a real ephemeral PostgreSQL process. To run the store tests on another server, put its URL in a private file and set `LIVEROW_POSTGRES_URL_FILE`. They use a temporary database that is dropped afterwards. They pass on Neon PostgreSQL 18, pooled and direct. The Worker tests through Hyperdrive have not run on Neon yet.
+
+Writers that collide take turns using a short lock on `_sync_meta`, so the database user needs update rights on that table. Connecting fails after 10 seconds and a query after 30. Saves are safe to retry with the same mutation ID.
 
 Choose how the minute check behaves with the app's `sweep` option.
 
