@@ -41,6 +41,9 @@ export const liveQuery = <T>(q: Query<T>) => q;
 export const mutation = <T>(m: Mutation<T>) => m;
 export type App<E extends Env = Env> = {
   store?: (env: E) => Store;
+  // "always" queries the database every minute. "after-writes" skips the minute check while no
+  // engine write has happened, so an idle database can sleep. Direct SQL edits then wait.
+  sweep?: "always" | "after-writes";
   rules: Record<string, { topics: readonly string[] }>;
   queries: Record<string, Query<any>>;
   mutations: Record<string, Mutation<any>>;
@@ -203,6 +206,9 @@ async function write(
   const args = parse(m.args, body.args),
     id = body.mutationId;
   const { guards, writes, result } = m.build(args, user);
+  // Recorded before the commit, so a lost notification is still found.
+  if (app.sweep === "after-writes")
+    await sweeper(env, "POST", { at: Date.now() });
   const saved = await storeFor(app, env).commit({
     user: user.id,
     id,
@@ -218,6 +224,19 @@ async function write(
     ),
   );
   return saved.result;
+}
+// One reserved room remembers that a write may need checking. Topic names never contain NUL.
+async function sweeper(
+  env: Env,
+  method: "GET" | "POST" | "DELETE",
+  body?: object,
+) {
+  const res = await env.ROOMS.get(env.ROOMS.idFromName("\0sweep")).fetch(
+    "https://room/sweep",
+    { method, body: body && JSON.stringify(body) },
+  );
+  if (!res.ok) throw Error("Sweep state unavailable");
+  return (await res.json()) as { at: number | null };
 }
 async function notify(env: Env, topic: string, version: number) {
   const res = await env.ROOMS.get(env.ROOMS.idFromName(topic)).fetch(
@@ -407,11 +426,17 @@ export function engine<E extends Env>(app: App<E>) {
       }
     },
     async scheduled(_: ScheduledController, env: E) {
+      const idle = app.sweep === "after-writes";
+      const started = Date.now();
+      const armed = idle ? (await sweeper(env, "GET")).at : null;
+      if (idle && armed === null) return;
       const db = storeFor(app, env);
       let after: string | null = null;
+      let found = false;
       while (true) {
         const results = await db.pending(after);
         if (!results.length) break;
+        found = true;
         await Promise.allSettled(
           results.map((r) => notify(env, r.topic, r.version)),
         ).then((items) =>
@@ -422,6 +447,9 @@ export function engine<E extends Env>(app: App<E>) {
         after = results.at(-1)!.topic;
       }
       await db.cleanup();
+      // Wait out slow transactions before sleeping. A newer write keeps the state armed.
+      if (armed !== null && !found && armed < started - 120000)
+        await sweeper(env, "DELETE", { at: armed });
     },
   };
 }

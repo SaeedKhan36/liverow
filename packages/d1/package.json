@@ -5,10 +5,16 @@
   "dependencies": {
     "@liverow/core": "workspace:*"
   },
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "license": "MIT",
   "files": [
     "*.ts",
     "LICENSE"
-  ]
+  ],
+  "description": "LiveRow change tracking and storage for Cloudflare D1",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SaeedKhan36/liverow.git",
+    "directory": "packages/d1"
+  }
 }

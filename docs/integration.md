@@ -1,47 +1,85 @@
-# Add a task board
+# Add live data to an app
 
-The packages are workspace packages. From the repository root, create a new workspace and link its dependencies.
+You need Bun and Node.js 22.12 or newer. You do not need a Cloudflare account until you deploy.
+
+## 1. Create the app
 
 ```sh
-mkdir -p examples/board
-cd examples/board
-echo '{"name":"example-board","private":true,"dependencies":{"@liverow/d1":"workspace:*","@liverow/server":"workspace:*","@liverow/client":"workspace:*"}}' > package.json
-cd ../..
+mkdir board && cd board
+bun x @liverow/cli init
 bun install
-bun run liverow init --project examples/board
-bun run liverow generate --project examples/board
+bun run dev
 ```
 
-The scaffold includes the application migration, a topic rule, a public named query called `tasks`, and a Worker exporting `SyncRoom`. Review its SQL. Existing files are preserved. If you already have Wrangler configuration, merge the D1 binding, room binding, class migration and minute schedule into it. The CLI currently reads `wrangler.json`.
-
-Set a local ticket-signing secret once, then start the Worker.
+LiveRow is not on npm yet. Until it is, replace the first block with these commands, run from a checkout of this repository. They build the same package files npm would serve and point the new app at them.
 
 ```sh
-cd examples/board
-bun -e 'const fs=require("node:fs"); fs.writeFileSync(".dev.vars","SYNC_SECRET="+crypto.randomUUID()+"\n",{flag:"wx",mode:0o600})'
-cd ../..
-bun run liverow dev --project examples/board
+bun install --frozen-lockfile
+mkdir ../board
+bun packages/cli/index.ts init --project ../board
+bun scripts/pack.ts ../board-packages ../board
+cd ../board
+bun install
+bun run dev
 ```
 
-Bundle this code into a browser page served from the same origin as the Worker. The samples use a Wrangler static assets binding for the page. Mount the sync handler under `/sync/` and serve your normal frontend on other routes.
+`init` writes a small task board: a table, a topic rule, a public live query, a Worker, a page, and a private local signing key in `.dev.vars`. It never overwrites a file, and asks before adding files to a folder that is not empty.
 
-```ts
-import { createClient } from "@liverow/client";
+Open the printed address in two browser windows. Both show an empty list and `live`.
 
-const client = createClient();
-const stop = client.watch("tasks", {}, () => {
-  const { status, data } = client.get("tasks", {});
-  document.querySelector("output")!.textContent = JSON.stringify({ status, data });
-});
-// Call stop() when the page or component unmounts.
-```
+## 2. See a change arrive
 
-From the board directory, use the project’s local Wrangler binary to insert a task.
+In another terminal, from the app folder:
 
 ```sh
 bun x wrangler d1 execute DB --local --command "INSERT INTO tasks(title) VALUES('Review the board')"
 ```
 
-The minute sweep picks up the direct SQL edit. With local Wrangler you can invoke it immediately by visiting `/__scheduled?cron=*+*+*+*+*`. A named mutation sends the room a notification immediately after commit.
+That edit bypassed the engine, so it waits for the minute check. Local Wrangler does not run schedules, so trigger it by opening `/__scheduled?cron=*+*+*+*+*` on the same address. Both windows update without a refresh.
 
-When extending the board, add an ordinary numbered SQL migration, define topic rules for the new tables, then run `generate`. Apply local migrations through `dev` and run `check`. Test each table declared by each query by changing a row and observing the screen.
+## 3. Add a save
+
+Saves made through a mutation appear immediately. In `worker.ts`, import `mutation` from `@liverow/server` and replace `mutations: {}`:
+
+```ts
+mutations: {
+  addTask: mutation({
+    args: {
+      parse(value) {
+        const title = (value as { title?: unknown } | null)?.title;
+        if (typeof title !== "string" || !title || title.length > 200)
+          throw Error("Expected a title");
+        return { title };
+      },
+    },
+    build: ({ title }, user) => ({
+      // Guards run inside the save. This one refuses guests.
+      guards: [["SELECT ? <> 'guest'", user.id]],
+      writes: [["INSERT INTO tasks(title) VALUES(?)", title]],
+      result: { title },
+    }),
+  }),
+},
+```
+
+Call it from the page with `await client.mutate("addTask", { title: "Plan" })`. It is refused until `authenticate` identifies a user, because the scaffold treats everyone as a guest. Replace `authenticate` with your own session check. It must return a user ID your server trusts and a finite expiry. Zod schemas also work for `args`.
+
+## 4. Use your own tables
+
+1. Add an ordinary numbered SQL file in `migrations/`. Keep old files unchanged.
+2. Add the table to `sync.config.ts` with its primary key and topics, for example `notes: { key: "id", topics: ["task:{task_id}"] }`.
+3. Run `bun run generate`. It writes the tracking triggers as a new migration. `bun run dev` also does this when files change.
+4. Register a query. Its `topic` must match the rule. Build values with `topicKey` from `@liverow/core` (add it with `bun add`): `"task:" + topicKey(id)`.
+5. Run `bun run check`. For every table a query `reads`, change a row and confirm the screen changes.
+
+## Add to an existing app
+
+Run `bun x @liverow/cli init` in the project, then:
+
+- Install the packages: `bun add @liverow/server @liverow/d1 @liverow/client` and `bun add -d @liverow/cli wrangler@4.154.0`. Add `"generate": "liverow generate"` and similar scripts.
+- If you already have `wrangler.json`, merge the `DB` binding, the `ROOMS` Durable Object binding and its `new_sqlite_classes` migration, and the minute schedule. With `wrangler.toml` or `wrangler.jsonc`, the CLI cannot read your settings yet. It needs `wrangler.json`.
+- Serve `/sync/*` with the engine and keep your other routes. Export the `SyncRoom` class from your Worker.
+- If `init` skipped `.dev.vars`, add `.dev.vars*` to `.gitignore`, then set a `SYNC_SECRET` of at least 32 random characters in it.
+- If your Worker already has a `scheduled` handler, call the engine's from it.
+
+Read [operations](operations.md) before deploying.

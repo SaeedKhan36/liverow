@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width" />
+  <title>Live board</title>
+  <h1>Tasks</h1>
+  <p>Connection: <output>loading</output></p>
+  <ul></ul>
+  <script type="module" src="/browser.js"></script>
+</html>

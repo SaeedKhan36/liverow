@@ -68,6 +68,20 @@ export function makeRoom<E extends Env>(app: App<E>) {
         await this.draining;
         return new Response(null, { status: 204 });
       }
+      if (new URL(r.url).pathname === "/sweep") {
+        let at = (await this.ctx.storage.get<number>("armed")) ?? null;
+        if (r.method !== "GET") {
+          const change = (await r.json<{ at: number }>()).at;
+          if (r.method === "POST") {
+            at = Math.max(at ?? 0, change);
+            await this.ctx.storage.put("armed", at);
+          } else if (at === change) {
+            at = null;
+            await this.ctx.storage.delete("armed");
+          }
+        }
+        return Response.json({ at });
+      }
       if (this.ctx.getWebSockets().length >= 1200)
         return new Response("busy", { status: 429 });
       const { user, topic } = JSON.parse(r.headers.get("X-Session")!);

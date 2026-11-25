@@ -7,11 +7,17 @@
   "dependencies": {
     "@liverow/d1": "workspace:*"
   },
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "license": "MIT",
   "files": [
     "*.ts",
     "LICENSE",
     "templates"
-  ]
+  ],
+  "description": "Set up, check and deploy LiveRow apps",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SaeedKhan36/liverow.git",
+    "directory": "packages/cli"
+  }
 }

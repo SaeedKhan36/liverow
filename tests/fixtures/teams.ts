@@ -2,6 +2,7 @@ import {
   engine,
   makeRoom,
   liveQuery,
+  mutation,
   type App,
   type Env,
   type Sql,
@@ -46,7 +47,19 @@ const app: App<TeamEnv> = {
       },
     }),
   },
-  mutations: {},
+  sweep: "after-writes",
+  mutations: {
+    add: mutation({
+      args: { parse: (v) => v as { id: number } },
+      build: ({ id }) => ({
+        guards: [],
+        writes: [
+          [`INSERT INTO tasks VALUES(${USE_PG ? "$1" : "?"},'Z','Added')`, id],
+        ],
+        result: { id },
+      }),
+    }),
+  },
 };
 export class SyncRoom extends makeRoom(app) {}
 export default engine(app);

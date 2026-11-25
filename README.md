@@ -27,6 +27,6 @@ bun x playwright install chromium
 bun run test:browser
 ```
 
-Vitest runs adapter, CLI, client and forced-hibernation tests. The Postgres contract suite starts a disposable local PostgreSQL instance. Playwright launches both Workers with disposable D1 and R2 state, including a 50-socket fan-out test. Both suites run without a Cloudflare account.
+Vitest runs adapter, CLI, client and forced-hibernation tests. The Postgres contract suite starts a disposable local PostgreSQL instance. Playwright launches both Workers with disposable D1 and R2 state, including a 50-socket fan-out test. `bun run test:upgrade` installs the first release in a fresh app and upgrades it to this one. Everything runs without a Cloudflare account.
 
-[Integrate a third app](docs/integration.md) · [Server and client API](docs/api.md) · [Deployment and operations](docs/operations.md) · [Security review](docs/security.md)
+[Add live data to an app](docs/integration.md) · [Server and client API](docs/api.md) · [Deployment and operations](docs/operations.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md)

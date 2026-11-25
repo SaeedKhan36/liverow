@@ -2,10 +2,16 @@
   "name": "@liverow/core",
   "type": "module",
   "exports": "./index.ts",
-  "version": "0.1.0-alpha.0",
+  "version": "0.1.0-alpha.1",
   "license": "MIT",
   "files": [
     "*.ts",
     "LICENSE"
-  ]
+  ],
+  "description": "Shared types and protocol for LiveRow",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SaeedKhan36/liverow.git",
+    "directory": "packages/core"
+  }
 }

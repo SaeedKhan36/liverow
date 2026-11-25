@@ -10,7 +10,9 @@
     "test": "vitest run",
     "liverow": "bun packages/cli/index.ts",
     "typecheck": "tsc -p . && tsc -p packages/cli",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "pack": "bun scripts/pack.ts",
+    "test:upgrade": "bun scripts/upgrade.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261124.1",

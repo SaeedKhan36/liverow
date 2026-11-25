@@ -1,0 +1,16 @@
+import { createClient } from "@liverow/client";
+
+const client = createClient();
+const list = document.querySelector("ul")!;
+const state = document.querySelector("output")!;
+client.watch("tasks", {}, () => {
+  const { status, data } = client.get("tasks", {});
+  state.textContent = status;
+  list.replaceChildren(
+    ...((data ?? []) as { title: string }[]).map((task) => {
+      const item = document.createElement("li");
+      item.textContent = task.title;
+      return item;
+    }),
+  );
+});

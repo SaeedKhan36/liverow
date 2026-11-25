@@ -32,8 +32,28 @@ UPDATE _sync_topic SET acked=0;
 
 Use a dedicated shop database. The harness mutates order IDs 10000–10049, opens up to 1,000 sockets, runs three update waves per scenario, and reports observed delivery p95. Set `LIVEROW_EDITOR_PASSWORD` in the test process environment. Run `bun tests/load.ts http://127.0.0.1:8891` from the repository root against the local shop. Before a cloud run, approve the target account, resources and cost ceiling. Record geographic placement, load-generator location, p95, failures, D1 row counts and Durable Object active time. Exercise mass reconnection before making a production capacity claim.
 
+Measured on the Workers Free plan on 2026-11-24, D1 region APAC, one load generator, 0 errors:
+
+| Viewers | Topics | Update p95 | All reconnected |
+|---|---|---|---|
+| 100 | 1 | 197 ms | 1.8 s |
+| 500 | 1 | 264 ms | 9.3 s |
+| 1,000 | 1 | 533 ms | 16.7 s |
+| 1,000 | 50 | 525 ms | 15.2 s |
+
+A new minute schedule took about 10 minutes to start after the first deployment. Cloudflare allows up to 15.
+
 ## PostgreSQL / Neon adapter
 
 Use `postgresMigration(rules)` from `@liverow/neon` to generate PostgreSQL tracking SQL after the application tables exist. Apply it in a migration transaction. Explicitly remove old triggers when dropping tracking for a table. Configure a Hyperdrive binding to Neon with query caching disabled and enable Worker Node.js compatibility. Supply `store: env => neonStore(env.HYPERDRIVE)` in your app. Use PostgreSQL positional parameters and PostgreSQL access queries. Workers, rooms, snapshots and clients use the same engine protocol.
 
-The adapter locks topic rows through commit, retries serialization failures and deadlocks, and reads access, data and clocks inside a repeatable-read transaction. The local contract suite exercises a real ephemeral PostgreSQL process. The supplied minute handler performs always-on checks. Decide before deploying whether continuous direct-SQL recovery warrants keeping the Neon database active. Only scheduling checks after recent engine writes changes the direct-SQL recovery guarantee.
+The adapter locks topic rows through commit, retries serialization failures and deadlocks, and reads access, data and clocks inside a repeatable-read transaction. The local contract suite exercises a real ephemeral PostgreSQL process.
+
+Choose how the minute check behaves with the app's `sweep` option.
+
+| `sweep` | Neon can sleep | Lost notification after an engine save | Direct SQL edit |
+|---|---|---|---|
+| `"always"` (default) | No, it is queried every minute | Repaired within about a minute | Repaired within about a minute |
+| `"after-writes"` | Yes, once saves stop | Repaired within about a minute | Waits for the next engine save |
+
+In `"after-writes"` mode each save first records itself in a Durable Object, so the check does not miss one, even if the schedule is down for a while. The check goes quiet after a run that finds nothing pending at least two minutes after the last save. A topic that keeps failing keeps the database awake. Expired log rows wait for the next active check. Viewers on the HTTP fallback, and reconnecting viewers, still query the database.

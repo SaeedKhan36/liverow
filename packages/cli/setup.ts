@@ -21,14 +21,16 @@ export async function confirm(message: string, yes: boolean) {
 }
 export async function init(yes: boolean) {
   const existing = readdirSync(".").length > 0;
+  const template = (name: string) =>
+    readFileSync(join(import.meta.dir, "templates", name + ".txt"), "utf8");
+  const { version } = JSON.parse(
+    readFileSync(join(import.meta.dir, "package.json"), "utf8"),
+  );
   const files: Record<string, string> = {
     "sync.config.ts": `import {defineSync} from '@liverow/d1'\nexport default defineSync({tasks:{key:'id',topics:['board']}})\n`,
     "migrations/0001_tasks.sql":
       "CREATE TABLE tasks(id INTEGER PRIMARY KEY,title TEXT NOT NULL);\n",
-    "worker.ts": readFileSync(
-      join(import.meta.dir, "templates/worker.txt"),
-      "utf8",
-    ),
+    "worker.ts": template("worker"),
     "wrangler.json":
       JSON.stringify(
         {
@@ -47,11 +49,51 @@ export async function init(yes: boolean) {
           },
           migrations: [{ tag: "v1", new_sqlite_classes: ["SyncRoom"] }],
           triggers: { crons: ["* * * * *"] },
+          ...(!existsSync("package.json") && {
+            assets: { directory: "./public" },
+          }),
+        },
+        null,
+        2,
+      ) + "\n",
+    "browser.ts": template("browser"),
+    "public/index.html": template("page"),
+    ".gitignore": "node_modules/\n.wrangler/\n.dev.vars*\npublic/browser.js\n",
+    ".dev.vars":
+      "SYNC_SECRET=" + crypto.randomUUID() + crypto.randomUUID() + "\n",
+    "package.json":
+      JSON.stringify(
+        {
+          name: "live-board",
+          private: true,
+          type: "module",
+          scripts: {
+            dev: "liverow dev",
+            generate: "liverow generate",
+            check: "liverow check",
+          },
+          dependencies: {
+            "@liverow/client": version,
+            "@liverow/d1": version,
+            "@liverow/server": version,
+          },
+          devDependencies: {
+            "@liverow/cli": version,
+            wrangler: "4.154.0",
+          },
         },
         null,
         2,
       ) + "\n",
   };
+  if (existsSync("package.json"))
+    for (const path of ["browser.ts", "public/index.html"]) delete files[path];
+  // Never create a secret that the project's own ignore rules would let Git pick up.
+  if (
+    existsSync(".gitignore") &&
+    !/^\.dev\.vars/m.test(readFileSync(".gitignore", "utf8"))
+  )
+    delete files[".dev.vars"];
   if (["wrangler.jsonc", "wrangler.toml"].some(existsSync))
     delete files["wrangler.json"];
   const pending = Object.entries(files).filter(([path]) => !existsSync(path));
@@ -60,6 +102,14 @@ export async function init(yes: boolean) {
   if (existing) await confirm("Create these files?", yes);
   for (const [path, body] of pending) {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, body, { flag: "wx" });
+    writeFileSync(path, body, {
+      flag: "wx",
+      mode: path === ".dev.vars" ? 0o600 : 0o644,
+    });
   }
+  console.log(
+    existing
+      ? "Compare your package.json and Wrangler configuration with the setup guide, then run: liverow generate"
+      : "Next: bun install && bun run dev",
+  );
 }

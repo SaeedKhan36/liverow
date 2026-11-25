@@ -307,4 +307,52 @@ for (const dialect of ["d1", "postgres"])
       expect((await post("ticket")).status).toBe(200);
       ws.close();
     }, 30000);
+    test("idle mode checks after writes, recovers, then leaves the database alone", async () => {
+      const sweep = async () =>
+        (await runtime.getWorker()).scheduled({ cron: "* * * * *" });
+      const rooms = await runtime.getDurableObjectNamespace("ROOMS");
+      const state = (method: string, at?: number) =>
+        rooms
+          .get(rooms.idFromName("\0sweep"))
+          .fetch("http://room/sweep", {
+            method,
+            body: at === undefined ? undefined : JSON.stringify({ at }),
+          })
+          .then((r) => r.json() as Promise<{ at: number | null }>);
+      const pending = async () => (await store.pending(null)).length;
+      await direct("INSERT INTO tasks VALUES(900,'Q','Direct')");
+      const waiting = await pending();
+      expect(waiting).toBeGreaterThan(0);
+      await sweep();
+      expect(await pending()).toBe(waiting);
+      // A write whose notification was lost: armed, then found by the next check.
+      const old = Date.now() - 300000;
+      await state("POST", old);
+      await sweep();
+      expect(await pending()).toBe(0);
+      expect((await state("GET")).at).toBe(old);
+      await sweep();
+      expect((await state("GET")).at).toBe(null);
+      await direct("UPDATE tasks SET title='Again' WHERE id=900");
+      await sweep();
+      expect(await pending()).toBe(1);
+      const res = await runtime.dispatchFetch("http://localhost/sync/mutate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "add",
+          args: { id: 901 },
+          mutationId: "idle",
+        }),
+      });
+      expect(res.status).toBe(200);
+      const at = (await state("GET")).at!;
+      expect(at).toBeGreaterThan(old);
+      await sweep();
+      expect(await pending()).toBe(0);
+      // A finished check must not clear a newer write, and a recent write stays armed.
+      await state("DELETE", at - 1);
+      await sweep();
+      expect((await state("GET")).at).toBe(at);
+    }, 30000);
   });

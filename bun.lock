@@ -50,7 +50,7 @@
     },
     "packages/cli": {
       "name": "@liverow/cli",
-      "version": "0.1.0-alpha.0",
+      "version": "0.1.0-alpha.1",
       "bin": {
         "liverow": "./index.ts",
       },
@@ -60,25 +60,25 @@
     },
     "packages/client": {
       "name": "@liverow/client",
-      "version": "0.1.0-alpha.0",
+      "version": "0.1.0-alpha.1",
       "dependencies": {
         "@liverow/core": "workspace:*",
       },
     },
     "packages/core": {
       "name": "@liverow/core",
-      "version": "0.1.0-alpha.0",
+      "version": "0.1.0-alpha.1",
     },
     "packages/d1": {
       "name": "@liverow/d1",
-      "version": "0.1.0-alpha.0",
+      "version": "0.1.0-alpha.1",
       "dependencies": {
         "@liverow/core": "workspace:*",
       },
     },
     "packages/neon": {
       "name": "@liverow/neon",
-      "version": "0.1.0-alpha.0",
+      "version": "0.1.0-alpha.1",
       "dependencies": {
         "@liverow/core": "workspace:*",
         "@liverow/d1": "workspace:*",
@@ -88,7 +88,7 @@
     },
     "packages/react": {
       "name": "@liverow/react",
-      "version": "0.1.0-alpha.0",
+      "version": "0.1.0-alpha.1",
       "dependencies": {
         "@liverow/client": "workspace:*",
         "@liverow/core": "workspace:*",
@@ -99,7 +99,7 @@
     },
     "packages/server": {
       "name": "@liverow/server",
-      "version": "0.1.0-alpha.0",
+      "version": "0.1.0-alpha.1",
       "dependencies": {
         "@liverow/core": "workspace:*",
         "@liverow/d1": "workspace:*",

@@ -8,4 +8,4 @@ The transport bounds HTTP bodies, socket messages, stored subscription state, su
 
 Local tests cover invalid tickets and origins, refused tickets, slot release after revocation, staff and guest projections, enrollment expiry, access removal, failed mutation guards, retries, stale sockets and database restores. Validate the actual application's origin, session revocation, grants, upload controls, and Cloudflare limits in its target account before exposing private data.
 
-For a security report, privately contact the owner of the deployment or repository. Include the affected version, expected access, observed behavior and a minimal redacted test case. Omit live session cookies, playback URLs and signing keys. A public release needs a maintained private reporting contact and an independent onboarding run.
+To report a vulnerability, follow [the security policy](../SECURITY.md).
