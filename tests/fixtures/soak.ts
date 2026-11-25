@@ -4,11 +4,17 @@ import {
   liveQuery,
   mutation,
   type App,
+  type Env,
 } from "../../packages/server";
 import { topicKey } from "../../packages/core";
+import { neonStore } from "../../packages/neon";
 import rules from "./soak.rules";
-const app: App = {
+declare const USE_PG: boolean;
+type SoakEnv = Env & { HYPERDRIVE: Hyperdrive };
+const p = (n: number) => (USE_PG ? "$" + n : "?");
+const app: App<SoakEnv> = {
   rules,
+  store: USE_PG ? (env) => neonStore(env.HYPERDRIVE) : undefined,
   authenticate: async (r) => ({
     id: r.headers.get("Authorization")?.slice(7) || "guest",
     expires: Date.now() + 86400000,
@@ -21,13 +27,13 @@ const app: App = {
       template: "team:{team}",
       reads: ["members", "tasks"],
       access: ({ team }, users) => [
-        "SELECT principal AS user,'member' AS audience FROM members WHERE team=? AND principal IN (SELECT value FROM json_each(?))",
+        `SELECT principal AS "user",'member' AS audience FROM members WHERE team=${p(1)} AND principal IN (${USE_PG ? "SELECT jsonb_array_elements_text($2::jsonb)" : "SELECT value FROM json_each(?)"})`,
         team,
         JSON.stringify(users),
       ],
       audiences: {
         member: ({ team }) => [
-          "SELECT id,seq FROM tasks WHERE team=? ORDER BY id",
+          `SELECT id,seq FROM tasks WHERE team=${p(1)} ORDER BY id`,
           team,
         ],
       },

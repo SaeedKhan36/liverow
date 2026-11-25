@@ -3,7 +3,13 @@
 import { test, expect } from "vitest";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "pg";
+import { postgresMigration } from "../packages/neon";
+import { localDatabase } from "./postgres";
 import { metadata, triggers } from "../packages/d1";
 import { topicKey } from "../packages/core";
 import { createClient } from "../packages/client";
@@ -14,9 +20,10 @@ const seed = Number(process.env.SOAK_SEED ?? 1);
 const teams = ["A", "B", "C"],
   users = ["u1", "u2", "u3", "u4", "u5", "u6"];
 
-test(
-  "viewers converge and never see revoked data under random failures",
-  async () => {
+test.each(["d1", "postgres"])(
+  "%s viewers converge and never see revoked data under random failures",
+  async (dialect) => {
+    const pg = dialect === "postgres";
     let state = seed;
     const random = () => {
       state = (state + 0x6d2b79f5) | 0;
@@ -29,18 +36,29 @@ test(
     await new Promise<void>((r) => listener.listen(0, "127.0.0.1", r));
     const { port } = listener.address() as { port: number };
     await new Promise((r) => listener.close(r));
-    const script = execFileSync(
-      "bun",
+    const dir = mkdtempSync(join(tmpdir(), "liverow-soak-"));
+    execFileSync(
+      "wrangler",
       [
-        "build",
+        "deploy",
         "tests/fixtures/soak.ts",
-        "--target",
-        "browser",
-        "--external",
-        "cloudflare:workers",
+        "--dry-run",
+        "--config",
+        "tests/fixtures/wrangler.json",
+        "--outdir",
+        dir,
+        "--define",
+        "USE_PG:" + pg,
       ],
-      { encoding: "utf8" },
+      { stdio: "pipe" },
     );
+    const script = readFileSync(join(dir, "soak.js"), "utf8");
+    rmSync(dir, { recursive: true });
+    const postgres = pg ? await localDatabase() : undefined;
+    const sqlClient = pg
+      ? new Client({ connectionString: postgres!.url })
+      : undefined;
+    await sqlClient?.connect();
     const options = () =>
       convertV4MiniflareOptions({
         name: "soak",
@@ -49,7 +67,9 @@ test(
         host: "127.0.0.1",
         port,
         compatibilityDate: "2026-01-01",
+        compatibilityFlags: ["nodejs_compat"],
         d1Databases: ["DB"],
+        hyperdrives: pg ? { HYPERDRIVE: postgres!.url } : {},
         durableObjects: { ROOMS: { className: "SyncRoom", useSQLite: true } },
         bindings: { SYNC_SECRET: crypto.randomUUID() },
       });
@@ -63,13 +83,21 @@ test(
     const counts: Record<string, number> = {};
     try {
       await mf.ready;
-      const db = async () => mf.getD1Database("DB");
-      const run = async (sql: string) => (await db()).prepare(sql).run();
+      const all = async <T>(sql: string) =>
+        sqlClient
+          ? ((await sqlClient.query(sql)).rows as T[])
+          : (await (await mf.getD1Database("DB")).prepare(sql).all<T>())
+              .results;
+      const run = (sql: string) => all(sql);
       for (const sql of [
         "CREATE TABLE tasks(id INTEGER PRIMARY KEY,team TEXT NOT NULL,seq INTEGER NOT NULL)",
         "CREATE TABLE members(team TEXT NOT NULL,principal TEXT NOT NULL,PRIMARY KEY(team,principal))",
-        ...metadata.split(";").filter((s) => s.trim()),
-        ...triggers(rules).values(),
+        ...(pg
+          ? [postgresMigration(rules)]
+          : [
+              ...metadata.split(";").filter((s) => s.trim()),
+              ...triggers(rules).values(),
+            ]),
       ])
         await run(sql);
       // Retry and heartbeat waits run 20 times faster. Session deadlines keep their real length.
@@ -160,7 +188,7 @@ test(
               user = pick(users);
             granted.add(team + user);
             await change(
-              `INSERT OR IGNORE INTO members VALUES('${team}','${user}')`,
+              `INSERT INTO members VALUES('${team}','${user}') ON CONFLICT DO NOTHING`,
             );
           },
         ],
@@ -208,14 +236,13 @@ test(
           1,
           async () => {
             // The runbook's steps, after a restore that lowered every version.
-            await (
-              await db()
-            ).batch([
-              (await db()).prepare("UPDATE _sync_topic SET version=1,acked=0"),
-              (await db()).prepare(
-                "UPDATE _sync_meta SET epoch=lower(hex(randomblob(16)))",
-              ),
-            ]);
+            const epoch = pg
+              ? "gen_random_uuid()::text"
+              : "lower(hex(randomblob(16)))";
+            await run("UPDATE _sync_topic SET version=1,acked=0");
+            await run("UPDATE _sync_meta SET epoch=" + epoch);
+            // The epoch is what makes viewers reload, so every topic must be checked after it.
+            await run("UPDATE _sync_topic SET acked=0");
           },
         ],
       };
@@ -224,15 +251,14 @@ test(
         let problem = "";
         for (let i = 0; i < 300; i++) {
           if (i % 20 === 0) await sweep();
-          const d = await db();
-          const tasks = (
-            await d
-              .prepare("SELECT id,team,seq FROM tasks ORDER BY id")
-              .all<{ id: number; team: string; seq: number }>()
-          ).results;
-          const stuck = await d
-            .prepare("SELECT topic FROM _sync_topic WHERE version>acked")
-            .first("topic");
+          const tasks = await all<{ id: number; team: string; seq: number }>(
+            "SELECT id,team,seq FROM tasks ORDER BY id",
+          );
+          const stuck = (
+            await all<{ topic: string }>(
+              "SELECT topic FROM _sync_topic WHERE version>acked",
+            )
+          )[0]?.topic;
           problem = stuck ? "pending " + stuck : "";
           for (const { key, team, get } of viewers) {
             const view = get();
@@ -276,12 +302,14 @@ test(
         expect(leaks).toEqual([]);
         rounds++;
       }
-      console.log(JSON.stringify({ seed, rounds, ...counts }));
+      console.log(JSON.stringify({ seed, dialect, rounds, ...counts }));
     } finally {
       offline = false;
       for (const stop of stops) stop();
       Object.assign(globalThis, native);
       await mf.dispose();
+      await sqlClient?.end();
+      await postgres?.close();
     }
   },
   seconds * 1000 + 120000,
