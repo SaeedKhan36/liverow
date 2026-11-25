@@ -27,4 +27,4 @@
 - One region's database serves everyone, so distant users wait for distance.
 - A query belongs to one topic. A viewer of many topics opens many connections.
 - D1 is limited to one database's write speed.
-- The command-line tool is tested on Linux only.
+- The command-line tool is tested on Linux, and its setup commands on Windows. It has not been tried on macOS.

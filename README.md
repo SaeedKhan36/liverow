@@ -34,4 +34,4 @@ Run `bun install --frozen-lockfile` first, then open the printed address in two 
 
 ## Read more
 
-[API](docs/api.md) · [Deploy and operate](docs/operations.md) · [Protocol](docs/protocol.md) · [Costs](docs/costs.md) · [When to use it](docs/compare.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md) · [Production plan](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)
+[API](docs/api.md) · [Deploy and operate](docs/operations.md) · [Protocol](docs/protocol.md) · [Costs](docs/costs.md) · [When to use it](docs/compare.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md) · [Production plan](docs/roadmap.md) · [Launch kit](docs/launch.md) · [Contributing](CONTRIBUTING.md)
