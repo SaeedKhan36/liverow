@@ -137,6 +137,16 @@ export function makeRoom<E extends Env>(
         }
         return Response.json({ at });
       }
+      if (new URL(r.url).pathname === "/backlog") {
+        if (r.method === "POST")
+          await this.ctx.storage.put(
+            "backlog",
+            (await r.json<{ topic: string | null }>()).topic,
+          );
+        return Response.json({
+          topic: (await this.ctx.storage.get<string | null>("backlog")) ?? null,
+        });
+      }
       if (this.ctx.getWebSockets().length >= 1200)
         return new Response("busy", { status: 429 });
       const { user, topic, part } = JSON.parse(r.headers.get("X-Session")!);

@@ -12,7 +12,7 @@ Provision a test Worker, D1 database, Durable Object namespace and any applicati
 
 ## Recovery and observability
 
-The minute handler pages through pending topics, isolates notification failures and removes up to 500 expired log and mutation records per table each run. Seven days is the retry retention window. The course Worker also claims and cleans unfinished uploads older than one day.
+The minute handler takes on up to 512 pending topics a run, continues a longer backlog where it stopped, isolates notification failures and removes up to 500 expired log and mutation records per table each run. Seven days is the retry retention window. The course Worker also claims and cleans unfinished uploads older than one day.
 
 Set `SYNC_METRICS=1` for structured snapshot logs with viewer counts, query groups and D1 rows read. Use Worker and Durable Object invocation errors, duration, active connections and resource usage from the target account. `npx liverow status --remote` lists topics waiting for their viewers and how long. It exits with 1 when one has waited over five minutes, so a scheduled job can alert on it. Failures are logged as one JSON line each:
 
@@ -58,7 +58,7 @@ npx wrangler d1 time-travel restore DB --bookmark <bookmark>
 npx wrangler d1 execute DB --remote --command "UPDATE _sync_meta SET epoch=lower(hex(randomblob(16))) WHERE singleton=1; UPDATE _sync_topic SET acked=0;"
 ```
 
-Connections can stay open. The next minute check sends every viewer the restored result. With many topics it works through all of them in that run. With `sweep: "after-writes"`, also make one save through the app, because the check is otherwise asleep. Then confirm that `SELECT count(*) FROM _sync_topic WHERE version>acked` reaches 0 and that a save appears live. Recover R2 objects separately and check published records against the bucket.
+Connections can stay open. The next minute check sends every viewer the restored result. A restore makes every topic pending, and a check takes on 512 (`sweepTopics`), so 10,000 topics take about 20 minutes. Viewers who reload are right at once. On a paid plan, raise it and watch for `sync.sweep_failed`. With `sweep: "after-writes"`, also make one save through the app, because the check is otherwise asleep. Then confirm that `SELECT count(*) FROM _sync_topic WHERE version>acked` reaches 0 and that a save appears live. Recover R2 objects separately and check published records against the bucket.
 
 Rehearsed on 2026-11-25 with 20 viewers connected: the restore took 4 seconds, the second command 3 seconds, and every viewer was correct within 39 seconds of starting it. No connection dropped.
 

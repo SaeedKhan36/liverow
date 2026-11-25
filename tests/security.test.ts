@@ -339,6 +339,46 @@ test("one user cannot fill a room", async () => {
   for (const ws of [...held.slice(1), other.webSocket!]) ws.close();
 });
 
+test("a long backlog is finished over several checks, even when its front keeps failing", async () => {
+  const db = await mf.getD1Database("DB");
+  const sweep = async () =>
+    (await mf.getWorker()).scheduled({ cron: "* * * * *" });
+  await sweep();
+  // More than one run takes on. Names sort, so the first ones are the front.
+  await db
+    .prepare(
+      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<1300) INSERT INTO _sync_topic(topic,version,acked) SELECT printf('zz:%05d',i),1,0 FROM n",
+    )
+    .run();
+  const left = async () =>
+    (await db
+      .prepare("SELECT COUNT(*) n FROM _sync_topic WHERE version>acked")
+      .first<number>("n"))!;
+  // Stands for topics that fail every time.
+  const stuck = () =>
+    db
+      .prepare(
+        "UPDATE _sync_topic SET acked=0 WHERE topic<='zz:00600' AND topic>='zz:'",
+      )
+      .run();
+  await sweep();
+  expect(await left()).toBe(1300 - 512);
+  for (let i = 0; i < 3; i++) {
+    await stuck();
+    await sweep();
+  }
+  // Everything behind the failing front was still reached.
+  expect(
+    await db
+      .prepare(
+        "SELECT COUNT(*) n FROM _sync_topic WHERE version>acked AND topic>'zz:00600'",
+      )
+      .first<number>("n"),
+  ).toBe(0);
+  for (let i = 0; i < 4; i++) await sweep();
+  expect(await left()).toBe(0);
+  await db.prepare("DELETE FROM _sync_topic WHERE topic>='zz:'").run();
+}, 60000);
 test("failures raise one alert a minute, and a broken alert breaks nothing", async () => {
   const alerts = async () =>
     (await (await mf.dispatchFetch(base + "/alerts")).json()) as any[];

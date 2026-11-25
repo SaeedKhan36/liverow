@@ -32,6 +32,7 @@
 - The protocol is documented. The CLI starts the project's own Wrangler.
 - `onFailure` sends failures to an alert service.
 - `liverow init --postgres` creates a Neon app.
+- The minute check handles 512 topics a run and continues where it stopped, so failing topics cannot hold back others.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

@@ -58,6 +58,8 @@ export type App<E extends Env = Env> = {
   // engine write has happened, so an idle database can sleep. Direct SQL edits then wait.
   // Called for failures, to alert someone. At most once a minute per event in each running copy.
   onFailure?: (failure: FailureEvent, env: E) => unknown;
+  // Pending topics one minute check takes on. Defaults to 512, which suits the free plan's limits.
+  sweepTopics?: number;
   // How many rooms share a topic's viewers, up to 64. One room holds 1,200. Each change reads the
   // topic's queries once per room. Raising or lowering it later is safe.
   parts?: (topic: string, env: E) => number;
@@ -383,6 +385,19 @@ async function connect<E extends Env>(
     if (res.status !== 429 || app.socketsPerUser || i + 1 >= parts) return res;
   }
 }
+// What one page of pending topics holds in every store.
+const pageSize = 32;
+// Where the last minute check stopped. Read or written only when there is a long backlog.
+async function backlog(env: Env, set?: string | null) {
+  const res = await env.ROOMS.get(env.ROOMS.idFromName("\0sweep")).fetch(
+    "https://room/backlog",
+    set === undefined
+      ? undefined
+      : { method: "POST", body: JSON.stringify({ topic: set }) },
+  );
+  if (!res.ok) throw Error("Sweep state unavailable");
+  return ((await res.json()) as { topic: string | null }).topic;
+}
 async function notify(env: Env, topic: string, version: number) {
   const res = await env.ROOMS.get(env.ROOMS.idFromName(topic)).fetch(
     "https://room/notify",
@@ -455,21 +470,32 @@ export function engine<E extends Env>(app: App<E>) {
     const armed = idle ? (await sweeper(env, "GET")).at : null;
     if (idle && armed === null) return;
     const db = storeFor(app, env);
-    let after: string | null = null;
-    let found = false;
-    while (true) {
-      const results = await db.pending(after);
-      if (!results.length) break;
-      found = true;
-      await Promise.allSettled(
-        results.map((r) => notify(env, r.topic, r.version)),
-      ).then((items) =>
-        items.forEach((i, n) => {
-          if (i.status === "rejected") failed(i.reason, results[n].topic);
-        }),
-      );
-      after = results.at(-1)!.topic;
+    // Bounded, to stay inside a Worker's limits. A long backlog continues next time where this run
+    // stopped, so topics that keep failing cannot hold back the ones behind them.
+    let page = await db.pending(null);
+    const found = page.length > 0;
+    let resume: string | null = null;
+    if (page.length === pageSize) {
+      resume = await backlog(env);
+      if (resume !== null) page = await db.pending(resume);
     }
+    const sweepLimit = app.sweepTopics ?? 512;
+    let handled = 0,
+      last: string | null = null;
+    while (page.length) {
+      const items = await Promise.allSettled(
+        page.map((r) => notify(env, r.topic, r.version)),
+      );
+      items.forEach((item, n) => {
+        if (item.status === "rejected") failed(item.reason, page[n].topic);
+      });
+      last = page.at(-1)!.topic;
+      handled += page.length;
+      if (handled >= sweepLimit) break;
+      page = await db.pending(last);
+    }
+    const next = handled >= sweepLimit ? last : null;
+    if (next !== resume) await backlog(env, next);
     await db.cleanup();
     // Wait out slow transactions before sleeping. A newer write keeps the state armed.
     if (armed !== null && !found && armed < started - 120000)
