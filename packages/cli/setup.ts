@@ -19,7 +19,7 @@ export async function confirm(message: string, yes: boolean) {
     rl.close();
   }
 }
-export async function init(yes: boolean) {
+export async function init(yes: boolean, postgres = false) {
   const existing = readdirSync(".").length > 0;
   // Sources sit beside the templates. The published build sits one folder deeper.
   const here = import.meta.dirname;
@@ -31,9 +31,10 @@ export async function init(yes: boolean) {
   );
   const files: Record<string, string> = {
     "sync.config.ts": `import {defineSync} from '@liverow/d1'\nexport default defineSync({tasks:{key:'id',topics:['board']}})\n`,
-    "migrations/0001_tasks.sql":
-      "CREATE TABLE tasks(id INTEGER PRIMARY KEY,title TEXT NOT NULL);\n",
-    "worker.ts": template("worker"),
+    "migrations/0001_tasks.sql": postgres
+      ? "CREATE TABLE tasks(id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,title text NOT NULL);\n"
+      : "CREATE TABLE tasks(id INTEGER PRIMARY KEY,title TEXT NOT NULL);\n",
+    "worker.ts": template(postgres ? "worker-postgres" : "worker"),
     "wrangler.json":
       JSON.stringify(
         {
@@ -42,13 +43,25 @@ export async function init(yes: boolean) {
           compatibility_date: "2025-01-01",
           // Each deployment would otherwise also get its own public address.
           preview_urls: false,
-          d1_databases: [
-            {
-              binding: "DB",
-              database_name: "board",
-              database_id: "00000000-0000-0000-0000-000000000000",
-            },
-          ],
+          ...(postgres
+            ? {
+                compatibility_flags: ["nodejs_compat"],
+                hyperdrive: [
+                  {
+                    binding: "HYPERDRIVE",
+                    id: "00000000000000000000000000000000",
+                  },
+                ],
+              }
+            : {
+                d1_databases: [
+                  {
+                    binding: "DB",
+                    database_name: "board",
+                    database_id: "00000000-0000-0000-0000-000000000000",
+                  },
+                ],
+              }),
           durable_objects: {
             bindings: [{ name: "ROOMS", class_name: "SyncRoom" }],
           },
@@ -80,6 +93,7 @@ export async function init(yes: boolean) {
           dependencies: {
             "@liverow/client": version,
             "@liverow/d1": version,
+            ...(postgres && { "@liverow/neon": version }),
             "@liverow/server": version,
           },
           devDependencies: {
@@ -115,6 +129,8 @@ export async function init(yes: boolean) {
   console.log(
     existing
       ? "Compare your package.json and Wrangler configuration with the setup guide, then run: liverow generate"
-      : "Next: npm install && npm run dev (or the same with bun)",
+      : postgres
+        ? "Next: npm install && npm run generate, then follow the PostgreSQL steps in the guide"
+        : "Next: npm install && npm run dev (or the same with bun)",
   );
 }

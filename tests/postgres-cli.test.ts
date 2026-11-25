@@ -6,11 +6,13 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "pg";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { localDatabase } from "./postgres";
 let db: Client, url: string, close: () => Promise<void>;
 const dir = mkdtempSync(join(tmpdir(), "liverow-pg-cli-"));
@@ -105,5 +107,59 @@ test("generates, checks and drops PostgreSQL tracking", async () => {
   expect(() => cli("check")).toThrow(/extra is tracked but not/);
   await db.query("DROP TABLE extra");
   expect(() => cli("deploy")).toThrow(/requires --yes/);
-  expect(() => cli("dev")).toThrow(/supports generate, check and deploy/);
+  expect(() => cli("dev")).toThrow(/Set CLOUDFLARE_HYPERDRIVE_LOCAL/);
 }, 120000);
+
+test("init --postgres makes an app that reads live data from PostgreSQL", async () => {
+  const app = mkdtempSync(join(tmpdir(), "liverow-pg-app-"));
+  const inside = (...args: string[]) =>
+    execFileSync(
+      "bun",
+      [resolve("packages/cli/index.ts"), ...args, "--project", app],
+      { stdio: "pipe" },
+    );
+  let mf: Miniflare | undefined;
+  try {
+    await db.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
+    inside("init", "--postgres", "--yes");
+    mkdirSync(join(app, "node_modules/@liverow"), { recursive: true });
+    for (const pkg of ["d1", "server", "neon", "client"])
+      symlinkSync(
+        resolve("packages", pkg),
+        join(app, "node_modules/@liverow", pkg),
+      );
+    inside("generate");
+    for (const file of readdirSync(join(app, "migrations")).sort())
+      await db.query(readFileSync(join(app, "migrations", file), "utf8"));
+    execFileSync(
+      "wrangler",
+      ["deploy", "--dry-run", "--outdir", join(app, "out")],
+      { cwd: app, stdio: "pipe" },
+    );
+    mf = new Miniflare(
+      convertV4MiniflareOptions({
+        name: "board",
+        modules: true,
+        script: readFileSync(join(app, "out/worker.js"), "utf8"),
+        compatibilityDate: "2025-01-01",
+        compatibilityFlags: ["nodejs_compat"],
+        hyperdrives: { HYPERDRIVE: url },
+        durableObjects: { ROOMS: { className: "SyncRoom", useSQLite: true } },
+        bindings: { SYNC_SECRET: crypto.randomUUID() },
+      }),
+    );
+    await db.query("INSERT INTO tasks(title) VALUES('First')");
+    const res = await mf.dispatchFetch("http://localhost/sync/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "tasks", args: {} }),
+    });
+    expect(await res.json()).toMatchObject({
+      version: 1,
+      data: [{ id: 1, title: "First" }],
+    });
+  } finally {
+    await mf?.dispose();
+    rmSync(app, { recursive: true, force: true });
+  }
+}, 60000);

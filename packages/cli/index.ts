@@ -16,7 +16,7 @@ process.on("uncaughtException", (error: Error) => {
 });
 const [command, ...args] = process.argv.slice(2);
 if (!command || ["help", "--help", "-h"].includes(command)) {
-  console.log(`liverow init       create an app, or add files to one
+  console.log(`liverow init       create an app, or add files to one (--postgres for Neon)
 liverow generate   write tracking migrations from sync.config.ts
 liverow check      compare rules, migrations and the database (--remote reads the deployed one)
 liverow dev        run locally and watch for changes
@@ -29,7 +29,9 @@ Add --project <folder> to run elsewhere.`);
 const project = args.indexOf("--project");
 if (project >= 0) process.chdir(args[project + 1]);
 if (command === "init") {
-  await (await import("./setup")).init(args.includes("--yes"));
+  await (
+    await import("./setup")
+  ).init(args.includes("--yes"), args.includes("--postgres"));
   process.exit(0);
 }
 // Bundled first, so the config can be TypeScript and import packages on any supported Node.js.
@@ -208,9 +210,21 @@ if (usesPostgres) {
         wrangler(["deploy", "--config", configFile]);
       }
     }
+  } else if (command === "dev") {
+    const name =
+      "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_" +
+      config.hyperdrive[0].binding;
+    // A local connection, so development cannot reach the deployed database by accident.
+    if (!process.env[name]) throw Error("Set " + name + " to a local database");
+    if (config.hyperdrive.some((h: { remote?: boolean }) => h.remote))
+      throw Error("Unsupported or remote development binding");
+    if (text) postgres.write(text, migrations);
+    writeTypes();
+    await buildAssets();
+    wrangler(["dev", "--local", "--config", configFile, "--test-scheduled"]);
   } else
     throw Error(
-      "With PostgreSQL this command supports generate, check and deploy",
+      "With PostgreSQL this command supports generate, check, dev and deploy",
     );
 } else if (command === "generate") generate();
 else if (command === "check") {

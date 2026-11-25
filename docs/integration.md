@@ -72,6 +72,15 @@ Call it from the page with `await client.mutate("addTask", { title: "Plan" })`. 
 4. Register a query. Its `topic` must match the rule. Build values with `topicKey` from `@liverow/core` (add it with `npm install`): `"task:" + topicKey(id)`.
 5. Run `npm run check`. For every table a query `reads`, change a row and confirm the screen changes.
 
+## Use Neon or PostgreSQL instead
+
+`npx @liverow/cli init --postgres` makes the same board for PostgreSQL. Then:
+
+1. `npm install && npm run generate`, and apply both files in `migrations/` to your database.
+2. `npx wrangler hyperdrive create board --connection-string "<direct database URL>" --caching-disabled`, and put its ID in `wrangler.json`. The URL contains a password, so clear it from your shell history. For local work set `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` to a local database instead.
+3. Set `"placement": {"region": "<your database's region>"}`. It matters more than anything else for speed. See [operations](operations.md#postgresql--neon-adapter).
+4. `npm run dev`, and `LIVEROW_DATABASE_URL=... npx liverow check` to compare the live database.
+
 ## Add to an existing app
 
 Run `npx @liverow/cli init` in the project, then:
