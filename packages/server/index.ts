@@ -44,6 +44,8 @@ export type App<E extends Env = Env> = {
   store?: (env: E) => Store;
   // "always" queries the database every minute. "after-writes" skips the minute check while no
   // engine write has happened, so an idle database can sleep. Direct SQL edits then wait.
+  // Most connections one user ID may hold in a room. Leave unset if guests share an ID.
+  socketsPerUser?: number;
   // Other sites allowed to call this Worker from a browser, for example "https://app.example.com".
   origins?: string[];
   sweep?: "always" | "after-writes";

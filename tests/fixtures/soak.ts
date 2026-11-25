@@ -14,6 +14,7 @@ type SoakEnv = Env & { HYPERDRIVE: Hyperdrive };
 const p = (n: number) => (USE_PG ? "$" + n : "?");
 const app: App<SoakEnv> = {
   rules,
+  socketsPerUser: 8,
   store: USE_PG ? (env) => neonStore(env.HYPERDRIVE) : undefined,
   authenticate: async (r) => ({
     id: r.headers.get("Authorization")?.slice(7) || "guest",
@@ -21,7 +22,13 @@ const app: App<SoakEnv> = {
   }),
   queries: {
     team: liveQuery({
-      args: { parse: (v) => v as { team: string } },
+      args: {
+        parse: (v) => {
+          const team = (v as { team?: unknown }).team;
+          if (typeof team !== "string") throw Error("Expected a team");
+          return { team };
+        },
+      },
       revision: "1",
       topic: ({ team }) => "team:" + topicKey(team),
       template: "team:{team}",

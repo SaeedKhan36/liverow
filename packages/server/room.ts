@@ -98,8 +98,14 @@ export function makeRoom<E extends Env>(
       if (this.ctx.getWebSockets().length >= 1200)
         return new Response("busy", { status: 429 });
       const { user, topic } = JSON.parse(r.headers.get("X-Session")!);
+      const tag = await digest(user.id);
+      if (
+        app.socketsPerUser &&
+        this.ctx.getWebSockets(tag).length >= app.socketsPerUser
+      )
+        return new Response("busy", { status: 429 });
       const [client, server] = Object.values(new WebSocketPair());
-      this.ctx.acceptWebSocket(server);
+      this.ctx.acceptWebSocket(server, [tag]);
       server.serializeAttachment({
         user,
         topic,
@@ -144,8 +150,14 @@ export function makeRoom<E extends Env>(
       ws.serializeAttachment(a);
       let subId = "";
       try {
-        const m = JSON.parse(message);
+        let m;
+        try {
+          m = JSON.parse(message);
+        } catch {
+          throw new Failure(400, "invalid_message");
+        }
         if (
+          !m ||
           m.v !== protocol ||
           typeof m.subId !== "string" ||
           !m.subId ||
