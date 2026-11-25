@@ -19,6 +19,20 @@ Register queries and mutations by name on an `App`. Export `engine(app)` as the 
 - `POST /sync/read` and `POST /sync/ticket` accept JSON with `name` and `args`. `POST /sync/mutate` additionally requires `mutationId`. A ticket is issued only when the query's access rule permits the caller. Tickets bind a session, topic, origin and short connection deadline. The browser passes the ticket in the WebSocket subprotocol.
 - Reads, access and audience results use one primary snapshot. For each distinct query and arguments combination, the room evaluates each declared audience once. Rooms read up to 20 combinations per batch. If one query fails in SQL, its viewers receive a retryable error and the rest of the room still updates. If the database is unavailable, the topic stays pending for the minute check. Define a per-principal topic or query when users have different projections.
 
+## Types
+
+Wrap the app in `defineApp`, add `row: {} as { id: number; title: string }` to each query, and export its type. The compiler then rejects unknown names, wrong arguments and missing columns. Row types are your statement about the SQL, so test them. `import type` adds no server code to the browser bundle.
+
+```ts
+// worker.ts
+const app = defineApp({ /* rules, authenticate, queries, mutations */ });
+export type BoardApi = Api<typeof app>;
+
+// browser.ts
+import type { BoardApi } from "./worker";
+const client = createClient<BoardApi>();
+```
+
 ## Browser and React
 
 `createClient()` uses the page origin. `watch(name, args, callback)` returns an unsubscribe function. `get(name, args)` returns a stable snapshot for external-store subscriptions. `mutate(name, args, mutationId?)` issues a normal HTTP write. The client keeps subscriptions in memory, shares sockets by topic, retries with jitter, and switches to 15-second HTTP reads after repeated socket failures.

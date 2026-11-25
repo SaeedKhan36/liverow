@@ -1,13 +1,14 @@
 import { createClient } from "@liverow/client";
+import type { BoardApi } from "./worker";
 
-const client = createClient();
+const client = createClient<BoardApi>();
 const list = document.querySelector("ul")!;
 const state = document.querySelector("output")!;
 client.watch("tasks", {}, () => {
   const { status, data } = client.get("tasks", {});
   state.textContent = status;
   list.replaceChildren(
-    ...((data ?? []) as { title: string }[]).map((task) => {
+    ...(data ?? []).map((task) => {
       const item = document.createElement("li");
       item.textContent = task.title;
       return item;

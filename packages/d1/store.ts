@@ -1,6 +1,12 @@
 import { Failure, type Store, type Sql } from "@liverow/core";
 const statement = (db: D1DatabaseSession, [sql, ...params]: Sql) =>
   params.length ? db.prepare(sql).bind(...params) : db.prepare(sql);
+// A refused guard fails its SELECT, which cancels the whole batch without writing any rows.
+const refused = "liverow_guard_refused";
+const guard = ([sql, ...params]: Sql): Sql => [
+  `SELECT json_extract('{}',CASE WHEN (${sql}) THEN '$' ELSE '${refused}' END)`,
+  ...params,
+];
 export function d1Store(binding: D1Database): Store {
   const db = binding.withSession("first-primary");
   return {
@@ -25,34 +31,20 @@ export function d1Store(binding: D1Database): Store {
       let batch;
       try {
         batch = await db.batch<Record<string, string | number>>([
+          // The saved record also holds the log position it started from.
           db
             .prepare(
-              "INSERT INTO _sync_mutation(user_id,mutation_id,result) SELECT ?,?,COALESCE(MAX(id),0) FROM _sync_log",
+              `INSERT INTO _sync_mutation(user_id,mutation_id,result) SELECT ?,?,'{"base":' || COALESCE(MAX(id),0) || ',' || substr(?,2) FROM _sync_log`,
             )
-            .bind(input.user, id),
-          db
-            .prepare(
-              "INSERT INTO _sync_guard SELECT CASE WHEN ?>unixepoch('subsec')*1000 THEN 1 ELSE 0 END",
-            )
-            .bind(input.expires),
-          ...guards.map(([sql, ...params]) =>
-            statement(db, [
-              `INSERT INTO _sync_guard SELECT CASE WHEN (${sql}) THEN 1 ELSE 0 END`,
-              ...params,
-            ]),
-          ),
-          db.prepare("DELETE FROM _sync_guard"),
+            .bind(input.user, id, saved),
+          statement(db, guard(["?>unixepoch('subsec')*1000", input.expires])),
+          ...guards.map((g) => statement(db, guard(g))),
           ...writes.map((s) => statement(db, s)),
           db
             .prepare(
-              "SELECT topic,MAX(version) version FROM _sync_log WHERE id>CAST((SELECT result FROM _sync_mutation WHERE user_id=? AND mutation_id=?) AS INTEGER) GROUP BY topic",
+              "SELECT topic,MAX(version) version FROM _sync_log WHERE id>(SELECT json_extract(result,'$.base') FROM _sync_mutation WHERE user_id=? AND mutation_id=?) GROUP BY topic",
             )
             .bind(input.user, id),
-          db
-            .prepare(
-              "UPDATE _sync_mutation SET result=? WHERE user_id=? AND mutation_id=?",
-            )
-            .bind(saved, input.user, id),
         ]);
       } catch (e) {
         const existing = await db
@@ -67,13 +59,12 @@ export function d1Store(binding: D1Database): Store {
             throw new Failure(409, "mutation_id_reused");
           return { result: cached.result, changes: [] };
         }
-        if (/CHECK constraint failed: ok ?= ?1/.test(String(e)))
-          throw new Failure(403, "denied");
+        if (String(e).includes(refused)) throw new Failure(403, "denied");
         throw e;
       }
       return {
         result,
-        changes: batch.at(-2)!.results.map((row) => ({
+        changes: batch.at(-1)!.results.map((row) => ({
           topic: String(row.topic),
           version: Number(row.version),
         })),

@@ -269,6 +269,8 @@ else if (command === "check") {
           "r2_buckets",
           "ratelimits",
           "observability",
+          "workers_dev",
+          "preview_urls",
         ].includes(k),
     ) ||
     config.durable_objects?.bindings?.some((b: object) =>

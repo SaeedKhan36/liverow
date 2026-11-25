@@ -19,7 +19,7 @@ watch("lectures", { courseId }, "lectures", (r) => {
 action("upload", async () => {
   const file = el<HTMLInputElement>("file").files?.[0];
   if (!file) throw Error("Select a video");
-  const { id } = await client.mutate<{ id: string }>("draft", {
+  const { id } = await client.mutate("draft", {
     courseId,
     title: value("title"),
   });

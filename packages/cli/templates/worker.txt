@@ -1,8 +1,8 @@
-import { engine, makeRoom, liveQuery } from "@liverow/server";
-import type { App, Env } from "@liverow/server";
+import { defineApp, engine, makeRoom, liveQuery } from "@liverow/server";
+import type { Api } from "@liverow/server";
 import rules from "./sync.config";
 
-const app: App = {
+const app = defineApp({
   rules,
   authenticate: async () => ({ id: "guest", expires: Date.now() + 3600000 }),
   queries: {
@@ -12,11 +12,13 @@ const app: App = {
         return {};
       } },
       revision: "1", template: "board", topic: () => "board", reads: ["tasks"],
+      row: {} as { id: number; title: string },
       access: (_, users) => ["SELECT value user,'public' audience FROM json_each(?)", JSON.stringify(users)],
       audiences: { public: () => ["SELECT id,title FROM tasks ORDER BY id LIMIT 100"] }
     })
   },
   mutations: {}
-};
+});
+export type BoardApi = Api<typeof app>;
 export class SyncRoom extends makeRoom(app) {}
 export default engine(app);

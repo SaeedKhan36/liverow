@@ -1,6 +1,22 @@
-import { protocol, stable, type Snapshot } from "@liverow/core";
+import { protocol, stable, type Shape, type Snapshot } from "@liverow/core";
 type Status = "loading" | "live" | "reconnecting" | "denied" | "error";
-export type View = { status: Status; data?: unknown[] };
+export type View<R = unknown> = { status: Status; data?: R[] };
+export type Client<A extends Shape = Shape> = {
+  mutate<N extends keyof A["mutations"] & string>(
+    name: N,
+    args: A["mutations"][N]["args"],
+    mutationId?: string,
+  ): Promise<A["mutations"][N]["result"]>;
+  watch<N extends keyof A["queries"] & string>(
+    name: N,
+    args: A["queries"][N]["args"],
+    listener: () => void,
+  ): () => void;
+  get<N extends keyof A["queries"] & string>(
+    name: N,
+    args: A["queries"][N]["args"],
+  ): View<A["queries"][N]["row"]>;
+};
 type Entry = {
   key: string;
   name: string;
@@ -30,7 +46,9 @@ export type ClientOptions = {
   // Sent with every request, for example a bearer token. Called each time so it can be refreshed.
   headers?: () => Record<string, string> | Promise<Record<string, string>>;
 };
-export function createClient(options: string | ClientOptions = {}) {
+export function createClient<A extends Shape = Shape>(
+  options: string | ClientOptions = {},
+): Client<A> {
   const { base = location.origin, headers } =
     typeof options === "string" ? { base: options } : options;
   const entries = new Map<string, Entry>(),
@@ -84,6 +102,7 @@ export function createClient(options: string | ClientOptions = {}) {
           epoch: e.snap?.epoch,
           version: e.snap?.version,
           queryHash: e.snap?.queryHash,
+          unchanged: true,
         }),
       );
   }
@@ -190,6 +209,15 @@ export function createClient(options: string | ClientOptions = {}) {
           return;
         }
         if (!sub) return;
+        // The topic moved on but this result did not.
+        if (
+          m.type === "current" &&
+          m.base !== undefined &&
+          sub.snap?.epoch === m.epoch &&
+          sub.snap?.version === m.base &&
+          sub.snap?.queryHash === m.queryHash
+        )
+          sub.snap = { ...sub.snap!, version: m.version };
         if (
           m.type === "current" &&
           (!sub.snap ||
@@ -269,12 +297,9 @@ export function createClient(options: string | ClientOptions = {}) {
     }
   }
   return {
-    mutate: <T = unknown>(
-      name: string,
-      args: unknown,
-      mutationId: string = crypto.randomUUID(),
-    ) => post<T>("mutate", { name, args, mutationId }),
-    watch(name: string, args: unknown, listener: () => void) {
+    mutate: (name, args, mutationId = crypto.randomUUID()) =>
+      post("mutate", { name, args, mutationId }),
+    watch(name, args, listener) {
       const key = stable([name, args]);
       let e = entries.get(key);
       if (!e) {
@@ -316,8 +341,8 @@ export function createClient(options: string | ClientOptions = {}) {
           }, 250);
       };
     },
-    get: (name: string, args: unknown) =>
-      entries.get(stable([name, args]))?.view ?? loading,
+    get: (name, args) =>
+      (entries.get(stable([name, args]))?.view ?? loading) as View<any>,
   };
 }
 // Keep viewers from asking again at the same moment.

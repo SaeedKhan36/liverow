@@ -21,7 +21,9 @@ export type Env = {
 };
 export type User = { id: string; expires: number };
 type Schema<T> = { parse(v: unknown): T };
-type Query<T> = {
+type Query<T, R = unknown> = {
+  // Only for types: row: {} as { id: number }. Never read at runtime.
+  row?: R;
   args: Schema<T>;
   revision: string;
   topic: (a: T) => string;
@@ -32,15 +34,12 @@ type Query<T> = {
   audiences: Record<string, (args: T) => Sql | Sql[]>;
   limit?: number;
 };
-type Mutation<T> = {
+type Mutation<T, R = unknown> = {
   args: Schema<T>;
-  build: (
-    args: T,
-    user: User,
-  ) => { guards: Sql[]; writes: Sql[]; result: unknown };
+  build: (args: T, user: User) => { guards: Sql[]; writes: Sql[]; result: R };
 };
-export const liveQuery = <T>(q: Query<T>) => q;
-export const mutation = <T>(m: Mutation<T>) => m;
+export const liveQuery = <T, R = unknown>(q: Query<T, R>) => q;
+export const mutation = <T, R = unknown>(m: Mutation<T, R>) => m;
 export type App<E extends Env = Env> = {
   store?: (env: E) => Store;
   // "always" queries the database every minute. "after-writes" skips the minute check while no
@@ -49,9 +48,38 @@ export type App<E extends Env = Env> = {
   origins?: string[];
   sweep?: "always" | "after-writes";
   rules: Record<string, { topics: readonly string[] }>;
-  queries: Record<string, Query<any>>;
-  mutations: Record<string, Mutation<any>>;
+  queries: Record<string, Query<any, any>>;
+  mutations: Record<string, Mutation<any, any>>;
   authenticate: (r: Request, e: E) => Promise<User>;
+};
+// Keeps the query and mutation names for Api.
+export const defineApp = <
+  E extends Env,
+  Q extends App<E>["queries"],
+  M extends App<E>["mutations"],
+>(
+  app: Omit<App<E>, "queries" | "mutations"> & { queries: Q; mutations: M },
+) => app;
+// In browser code: import type { Api } from this package and pass Api<typeof app> to createClient.
+export type Api<
+  A extends {
+    queries: Record<string, Query<any, any>>;
+    mutations: Record<string, Mutation<any, any>>;
+  },
+> = {
+  queries: {
+    [N in keyof A["queries"]]: A["queries"][N] extends Query<infer T, infer R>
+      ? { args: T; row: R }
+      : never;
+  };
+  mutations: {
+    [N in keyof A["mutations"]]: A["mutations"][N] extends Mutation<
+      infer T,
+      infer R
+    >
+      ? { args: T; result: R }
+      : never;
+  };
 };
 export function storeFor<E extends Env>(app: App<E>, env: E): Store {
   if (app.store) return app.store(env);

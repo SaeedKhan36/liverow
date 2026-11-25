@@ -30,12 +30,19 @@ SELECT topic, version, acked FROM _sync_topic WHERE version > acked ORDER BY top
 SELECT topic, version, table_name, op, created_at FROM _sync_log ORDER BY id DESC LIMIT 100;
 ```
 
-For a restore, drain writes and connections, restore D1 at the chosen recovery point, rotate the epoch, reset handled clocks, and resume the Worker. Reconnecting browsers reload even if the restored versions are lower. Recover R2 objects separately and check published records against the bucket.
+### Restore a D1 database
 
-```sql
-UPDATE _sync_meta SET epoch=lower(hex(randomblob(16))) WHERE singleton=1;
-UPDATE _sync_topic SET acked=0;
+Prepare both commands before starting, and run the second immediately after the first. Until it runs, connected viewers keep showing the data from before the restore, including after new saves. New saves during that gap are stored but not shown, and a retried save from before the restore is written again.
+
+```sh
+npx wrangler d1 time-travel info DB --timestamp <time before the mistake> --json
+npx wrangler d1 time-travel restore DB --bookmark <bookmark>
+npx wrangler d1 execute DB --remote --command "UPDATE _sync_meta SET epoch=lower(hex(randomblob(16))) WHERE singleton=1; UPDATE _sync_topic SET acked=0;"
 ```
+
+Connections can stay open. The next minute check sends every viewer the restored result. With many topics it works through all of them in that run. With `sweep: "after-writes"`, also make one save through the app, because the check is otherwise asleep. Then confirm that `SELECT count(*) FROM _sync_topic WHERE version>acked` reaches 0 and that a save appears live. Recover R2 objects separately and check published records against the bucket.
+
+Rehearsed on 2026-11-25 with 20 viewers connected: the restore took 4 seconds, the second command 3 seconds, and every viewer was correct within 39 seconds of starting it. No connection dropped.
 
 ## Load rehearsal
 

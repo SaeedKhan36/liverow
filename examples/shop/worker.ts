@@ -3,7 +3,8 @@ import {
   makeRoom,
   liveQuery,
   mutation,
-  type App,
+  defineApp,
+  type Api,
 } from "@liverow/server";
 import { z } from "zod";
 import rules from "./sync.config";
@@ -13,7 +14,7 @@ import {
   publicAccess,
   type DemoEnv,
 } from "../shared/session";
-const app: App<DemoEnv> = {
+const app = defineApp({
   rules,
   authenticate,
   queries: {
@@ -23,6 +24,7 @@ const app: App<DemoEnv> = {
       template: "inventory",
       reads: ["products"],
       revision: "1",
+      row: {} as { id: number; stock: number },
       access: publicAccess,
       audiences: {
         public: () => ["SELECT id,stock FROM products ORDER BY id LIMIT 200"],
@@ -34,6 +36,7 @@ const app: App<DemoEnv> = {
       template: "order:{id}",
       reads: ["orders"],
       revision: "1",
+      row: {} as { id: number; status: string },
       access: (_, users) => [
         "SELECT value AS user,'staff' audience FROM json_each(?) WHERE value='editor'",
         JSON.stringify(users),
@@ -79,7 +82,8 @@ const app: App<DemoEnv> = {
       }),
     }),
   },
-};
+});
+export type ShopApi = Api<typeof app>;
 import { topicKey } from "@liverow/core";
 const api = engine(app);
 export class SyncRoom extends makeRoom(app) {}

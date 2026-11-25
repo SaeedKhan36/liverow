@@ -13,6 +13,10 @@
 - The CLI supports Wrangler 4.154 to 4.168 and reads `wrangler.jsonc`.
 - Viewers spread out their retries.
 - Failures are logged as structured events. A random-failure test runs with the suite.
+- Saves write fewer D1 rows: 10 instead of 15 for a typical edit.
+- Unchanged results are confirmed without resending them. Older clients still receive full results.
+- `defineApp` and `Api` give the client typed names, arguments, rows and results.
+- New apps turn off public preview addresses.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

@@ -40,6 +40,8 @@ export async function init(yes: boolean) {
           name: "live-board",
           main: "worker.ts",
           compatibility_date: "2025-01-01",
+          // Each deployment would otherwise also get its own public address.
+          preview_urls: false,
           d1_databases: [
             {
               binding: "DB",

@@ -18,6 +18,9 @@ type Sub = {
   epoch?: string;
   version?: number;
   queryHash?: string;
+  // This client accepts "current" with a base version. Set only for clients that ask for it.
+  unchanged?: boolean;
+  dataHash?: string;
 };
 type Attachment = {
   topic: string;
@@ -27,6 +30,13 @@ type Attachment = {
   count: number;
 };
 type Target = { ws: WebSocket; subId: string };
+async function digest(text: string) {
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(text),
+  );
+  return btoa(String.fromCharCode(...new Uint8Array(bytes).slice(0, 16)));
+}
 const size = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 export function makeRoom<E extends Env>(
   app: App<E>,
@@ -157,9 +167,10 @@ export function makeRoom<E extends Env>(
             epoch: m.epoch,
             version: m.version,
             queryHash: m.queryHash,
+            unchanged: m.unchanged === true || undefined,
           });
         }
-        if (size({ ...a, subs }) + subs.length * 180 > 16000)
+        if (size({ ...a, subs }) + subs.length * 220 > 16000)
           throw new Failure(413, "attachment_limit");
         a.subs = subs;
         ws.serializeAttachment(a);
@@ -189,9 +200,15 @@ export function makeRoom<E extends Env>(
         });
       }
     }
-    private post(ws: WebSocket, subId: string, message: object) {
+    // Data is encoded once and shared by every viewer of the same result.
+    private post(ws: WebSocket, subId: string, message: object, data?: string) {
       try {
-        ws.send(JSON.stringify({ v: protocol, subId, ...message }));
+        const head = JSON.stringify({ v: protocol, subId, ...message });
+        ws.send(
+          data === undefined
+            ? head
+            : head.slice(0, -1) + ',"data":' + data + "}",
+        );
       } catch {
         ws.close(1011, "reconnect");
       }
@@ -253,6 +270,14 @@ export function makeRoom<E extends Env>(
           users: targets.map((t) => t.user),
         })),
       );
+      const encoded = new Map<unknown, { json: string; hash: string }>();
+      for (const result of results)
+        for (const snap of Array.isArray(result) ? result : []) {
+          if (!snap || snap instanceof Error || encoded.has(snap.data))
+            continue;
+          const json = JSON.stringify(snap.data);
+          encoded.set(snap.data, { json, hash: await digest(json) });
+        }
       for (const [index, [key, { targets }]] of batches.entries()) {
         const snaps = results[index];
         targets.forEach(({ ws, subId }, i) => {
@@ -263,7 +288,8 @@ export function makeRoom<E extends Env>(
           );
           if (!s) return;
           const snap = Array.isArray(snaps) ? snaps[i] : snaps;
-          let msg;
+          let msg: { type: string; [field: string]: unknown },
+            body: string | undefined;
           if (snap instanceof Error) {
             const known = snap instanceof Failure;
             msg = {
@@ -277,18 +303,30 @@ export function makeRoom<E extends Env>(
             a.subs = a.subs.filter((x) => x !== s);
           } else {
             until = Math.min(until, snap.expires);
-            const { version, epoch, queryHash, expires } = snap;
+            const { version, epoch, queryHash, expires, data } = snap;
+            const { json, hash } = encoded.get(data)!;
             const current =
               s.epoch === epoch &&
               s.version === version &&
               s.queryHash === queryHash;
-            msg = current
-              ? { type: "current", expires, version, epoch, queryHash }
-              : { type: "result", ...snap };
+            const same =
+              s.unchanged &&
+              s.epoch === epoch &&
+              s.queryHash === queryHash &&
+              s.dataHash === hash &&
+              s.version! < version;
+            msg = { expires, version, epoch, queryHash, type: "current" };
+            if (same) msg.base = s.version;
+            else if (!current) {
+              msg.type = "result";
+              body = json;
+            }
             Object.assign(s, { version, epoch, queryHash });
+            // Known only after this room sent it, never from what a client claims.
+            if (s.unchanged && body !== undefined) s.dataHash = hash;
           }
           ws.serializeAttachment(a);
-          this.post(ws, subId, msg);
+          this.post(ws, subId, msg, body);
           // A viewer without access gives its slot back. Its client retries through a checked ticket.
           if (msg.type === "denied" && !a.subs.length)
             ws.close(4003, "no access");

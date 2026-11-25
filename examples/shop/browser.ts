@@ -1,12 +1,16 @@
 import { createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { createLiveQueryHook } from "@liverow/react";
-import { client, el, value, action } from "../shared/browser";
+import type { Client } from "@liverow/client";
+import { client as shared, el, value, action } from "../shared/browser";
+import type { ShopApi } from "./worker";
+
+const client = shared as Client<ShopApi>;
 
 const useLiveQuery = createLiveQueryHook(client);
 function Stock() {
   const { status, data } = useLiveQuery("inventory", {});
-  const products = (data ?? []) as { id: number; stock: number }[];
+  const products = data ?? [];
   return h(
     "section",
     null,
@@ -22,7 +26,7 @@ function Stock() {
 }
 function Orders() {
   const { status, data } = useLiveQuery("order", { id: 1 });
-  const orders = (data ?? []) as { id: number; status: string }[];
+  const orders = data ?? [];
   return h(
     "section",
     null,
@@ -43,5 +47,8 @@ action("adjust", async () => {
   });
 });
 action("track", async () => {
-  await client.mutate("orderStatus", { id: 1, status: value("state") });
+  await client.mutate("orderStatus", {
+    id: 1,
+    status: value("state") as "received" | "shipped",
+  });
 });

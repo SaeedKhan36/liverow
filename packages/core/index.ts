@@ -23,4 +23,9 @@ export type Snapshot = {
   queryHash: string;
   data: unknown[];
 };
+// The names, arguments and results an app exposes. Server apps produce it with Api<typeof app>.
+export type Shape = {
+  queries: Record<string, { args: any; row: any }>;
+  mutations: Record<string, { args: any; result: any }>;
+};
 export * from "./store";

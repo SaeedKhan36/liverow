@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import EmbeddedPostgres from "embedded-postgres";
 import { execFileSync } from "node:child_process";
@@ -440,5 +440,113 @@ for (const dialect of ["d1", "postgres"])
       ok.webSocket!.accept();
       ok.webSocket!.close();
       expect((await connect(crypto.randomUUID())).status).toBe(403);
+    });
+    test("an unchanged result is confirmed without resending it, only to clients that ask", async () => {
+      await direct("INSERT INTO tasks VALUES(500,'C','Same')");
+      await direct("DELETE FROM members WHERE team='C' AND principal='reader'");
+      await direct("INSERT INTO members VALUES(501,'C','reader')");
+      const origin = "http://localhost";
+      const rooms = await runtime.getDurableObjectNamespace("ROOMS");
+      const notify = () =>
+        rooms.get(rooms.idFromName("team:43")).fetch("http://room/notify", {
+          method: "POST",
+          body: JSON.stringify({ topic: "team:43" }),
+        });
+      const open = async (unchanged?: boolean) => {
+        const res = await runtime.dispatchFetch(origin + "/sync/ticket", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "team", args: {} }),
+        });
+        const { ticket } = (await res.json()) as { ticket: string };
+        const ws = (
+          await runtime.dispatchFetch(origin + "/sync/socket", {
+            headers: {
+              Origin: origin,
+              Upgrade: "websocket",
+              "Sec-WebSocket-Protocol": ticket,
+            },
+          })
+        ).webSocket!;
+        const seen: any[] = [];
+        ws.accept();
+        ws.addEventListener("message", (e) =>
+          seen.push(JSON.parse(String(e.data))),
+        );
+        ws.send(
+          JSON.stringify({
+            v: 1,
+            subId: "s",
+            type: "subscribe",
+            query: "team",
+            args: {},
+            unchanged,
+          }),
+        );
+        return {
+          ws,
+          next: () =>
+            vi
+              .waitFor(() => expect(seen.length).toBeGreaterThan(0))
+              .then(() => seen.shift()),
+        };
+      };
+      const old = await open(),
+        current = await open(true);
+      const first = await current.next();
+      expect(first.type).toBe("result");
+      expect((await old.next()).type).toBe("result");
+      // The topic changes, but this query's rows do not.
+      const unrelated = (id: number) =>
+        direct(`INSERT INTO members VALUES(${id},'C','other${id}')`);
+      await unrelated(502);
+      await notify();
+      const same = await current.next();
+      expect(same).toMatchObject({ type: "current", base: first.version });
+      expect(same.version).toBeGreaterThan(first.version);
+      expect(same.data).toBeUndefined();
+      expect(await old.next()).toMatchObject({
+        type: "result",
+        version: same.version,
+        data: first.data,
+      });
+      // Hibernation keeps what was sent.
+      await runtime.unsafeEvictDurableObject("teams", "SyncRoom", {
+        name: "team:43",
+        webSockets: "hibernate",
+      });
+      await unrelated(503);
+      await notify();
+      const later = await current.next();
+      expect(later).toMatchObject({ type: "current", base: same.version });
+      await direct("UPDATE tasks SET title='Different' WHERE id=500");
+      await notify();
+      const changed = await current.next();
+      expect(changed.type).toBe("result");
+      expect(JSON.stringify(changed.data)).toContain("Different");
+      old.ws.close();
+      current.ws.close();
+    }, 30000);
+    test("a refused guard writes nothing at all", async () => {
+      const before = (await store.clock(topic))?.version;
+      const refusals = pg
+        ? ["SELECT false", "SELECT NULL::boolean", "SELECT true WHERE false"]
+        : ["SELECT 0", "SELECT NULL", "SELECT 1 WHERE 1=0"];
+      for (const [n, refused] of refusals.entries())
+        await expect(
+          store.commit(
+            commit(
+              "refused" + n,
+              [["INSERT INTO tasks VALUES(950,'A','No')"]],
+              [[pg ? "SELECT true" : "SELECT 1"], [refused]],
+            ),
+          ),
+        ).rejects.toMatchObject({ status: 403 });
+      expect((await store.clock(topic))?.version).toBe(before);
+      // The same ID is free to succeed later, so nothing was recorded.
+      const ok = commit("refused0", [
+        ["INSERT INTO tasks VALUES(951,'W','Yes')"],
+      ]);
+      expect((await store.commit(ok)).changes).toHaveLength(1);
     });
   });
