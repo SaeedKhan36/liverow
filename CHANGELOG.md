@@ -6,6 +6,11 @@
 - Optional `sweep: "after-writes"` lets an idle Neon database sleep.
 - PostgreSQL saves retry longer when many writers share a topic.
 - `liverow init` creates a complete app with a page, scripts and a private local key.
+- `origins` allows named other sites, and the client accepts `headers` for token login.
+- `SYNC_SECRET_PREVIOUS` allows rotating the signing secret without refusing connections.
+- Published packages contain JavaScript and type declarations.
+- The CLI supports Wrangler 4.154 to 4.168 and reads `wrangler.jsonc`.
+- Viewers spread out their retries.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

@@ -1,7 +1,72 @@
 // bun scripts/pack.ts <output directory>: build the package tarballs that would be published.
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+// The workspace runs TypeScript directly. Published libraries carry JavaScript and type
+// declarations. The CLI stays TypeScript because it runs on Bun.
+function compile(root: string, stage: string) {
+  const built = join(stage, "built");
+  const proc = Bun.spawnSync(
+    [
+      join(root, "node_modules/.bin/tsc"),
+      "-p",
+      join(root, "tsconfig.build.json"),
+      "--outDir",
+      built,
+    ],
+    { cwd: root, stdout: "pipe" },
+  );
+  if (proc.exitCode) throw Error(proc.stdout.toString());
+  for (const name of readdirSync(join(root, "packages"))) {
+    const cwd = join(stage, "packages", name);
+    cpSync(join(root, "packages", name), cwd, {
+      recursive: true,
+      filter: (path) => !path.includes("node_modules"),
+    });
+    const path = join(cwd, "package.json");
+    const pkg = JSON.parse(readFileSync(path, "utf8"));
+    for (const dep of Object.keys(pkg.dependencies ?? {}))
+      if (pkg.dependencies[dep] === "workspace:*")
+        pkg.dependencies[dep] = pkg.version;
+    if (!pkg.bin) {
+      cpSync(join(built, name), join(cwd, "dist"), { recursive: true });
+      for (const file of readdirSync(join(cwd, "dist"))) {
+        const at = join(cwd, "dist", file);
+        writeFileSync(
+          at,
+          readFileSync(at, "utf8").replace(
+            /(from\s+")(\.\/\w+)(")/g,
+            "$1$2.js$3",
+          ),
+        );
+      }
+      pkg.exports = {
+        ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
+      };
+      pkg.files = ["dist", "LICENSE"];
+    }
+    writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n");
+  }
+  return stage;
+}
 export function pack(root: string, out: string) {
+  mkdirSync(out, { recursive: true });
+  const stage = mkdtempSync(join(tmpdir(), "liverow-pack-"));
+  try {
+    return archive(compile(root, stage), out);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
+export function archive(root: string, out: string) {
   mkdirSync(out, { recursive: true });
   const tarballs: Record<string, string> = {};
   for (const name of readdirSync(join(root, "packages"))) {

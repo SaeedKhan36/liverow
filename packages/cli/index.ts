@@ -52,7 +52,14 @@ const delta = changes(db.query(sql).all() as Trigger[]);
 const needsMeta = !db
   .query("SELECT 1 FROM sqlite_schema WHERE name='_sync_topic_pending'")
   .get();
-const config = JSON.parse(readFileSync("wrangler.json", "utf8"));
+const configFile =
+  ["wrangler.json", "wrangler.jsonc"].find((f) => existsSync(f)) ?? "";
+if (!configFile)
+  throw Error(
+    "Expected wrangler.json or wrangler.jsonc. Convert wrangler.toml to JSON to use this command",
+  );
+const config = (await import(resolve(configFile), { with: { type: "jsonc" } }))
+  .default;
 function wrangler(argv: string[], capture = false) {
   const proc = Bun.spawnSync(["wrangler", ...argv], {
     stdout: capture ? "pipe" : "inherit",
@@ -64,8 +71,13 @@ function wrangler(argv: string[], capture = false) {
 }
 if (["check", "dev", "deploy"].includes(command)) {
   const version = wrangler(["--version"], true).trim();
-  if (version !== "4.154.0")
-    throw Error("This release supports Wrangler 4.154.0. Found " + version);
+  const [major, minor] = version.split(".").map(Number);
+  if (major !== 4 || minor < 154)
+    throw Error(
+      "This release supports Wrangler 4.154 to 4.168. Found " + version,
+    );
+  if (minor > 168)
+    console.warn("Tested with Wrangler 4.154 to 4.168. Found " + version);
 }
 function generate() {
   if (delta.length || needsMeta) {
@@ -136,7 +148,7 @@ else if (command === "check") {
           "DB",
           "--remote",
           "--config",
-          "wrangler.json",
+          configFile,
           "--command",
           query,
           "--json",
@@ -189,7 +201,7 @@ else if (command === "check") {
     }
   }
   await buildAssets();
-  wrangler(["deploy", "--dry-run", "--config", "wrangler.json"]);
+  wrangler(["deploy", "--dry-run", "--config", configFile]);
   if (!args.includes("--plan")) {
     await (
       await import("./setup")
@@ -205,9 +217,9 @@ else if (command === "check") {
         "DB",
         "--remote",
         "--config",
-        "wrangler.json",
+        configFile,
       ]);
-    wrangler(["deploy", "--config", "wrangler.json"]);
+    wrangler(["deploy", "--config", configFile]);
   }
 } else if (command === "dev") {
   // Accept the minimal local profile only. Other binding kinds can implicitly reach remote resources.
@@ -251,18 +263,11 @@ else if (command === "check") {
     "DB",
     "--local",
     "--config",
-    "wrangler.json",
+    configFile,
   ]);
   await buildAssets();
   const worker = Bun.spawn(
-    [
-      "wrangler",
-      "dev",
-      "--local",
-      "--config",
-      "wrangler.json",
-      "--test-scheduled",
-    ],
+    ["wrangler", "dev", "--local", "--config", configFile, "--test-scheduled"],
     {
       stdout: "inherit",
       stderr: "inherit",
@@ -287,7 +292,7 @@ else if (command === "check") {
             "DB",
             "--local",
             "--config",
-            "wrangler.json",
+            configFile,
           ]);
       } catch (error) {
         console.error(error);

@@ -4,3 +4,4 @@ node_modules/
 examples/*/public/browser.js
 playwright-report/
 test-results/
+dist/

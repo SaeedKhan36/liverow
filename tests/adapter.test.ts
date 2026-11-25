@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { d1Store, metadata, triggers } from "../packages/d1";
 import { neonStore, postgresMigration } from "../packages/neon";
 import type { Store, Sql, Commit } from "../packages/core";
+const previous = crypto.randomUUID();
 const rules = {
   tasks: { key: "id", topics: ["team:{team}"] },
   members: { key: "id", topics: ["team:{team}"] },
@@ -48,7 +49,10 @@ for (const dialect of ["d1", "postgres"])
             durableObjects: {
               ROOMS: { className: "SyncRoom", useSQLite: true },
             },
-            bindings: { SYNC_SECRET: crypto.randomUUID() },
+            bindings: {
+              SYNC_SECRET: crypto.randomUUID(),
+              SYNC_SECRET_PREVIOUS: previous,
+            },
           }),
         );
       } finally {
@@ -355,4 +359,86 @@ for (const dialect of ["d1", "postgres"])
       await sweep();
       expect((await state("GET")).at).toBe(at);
     }, 30000);
+    test("another allowed site can read and connect, and no other site can", async () => {
+      await direct("INSERT INTO members VALUES(70,'C','reader')");
+      const site = "https://app.example";
+      const call = (origin: string, method = "POST") =>
+        runtime.dispatchFetch("http://localhost/sync/ticket", {
+          method,
+          headers: { Origin: origin, "Content-Type": "application/json" },
+          body:
+            method === "POST"
+              ? JSON.stringify({ name: "team", args: {} })
+              : undefined,
+        });
+      const allow = "Access-Control-Allow-Origin";
+      const preflight = await call(site, "OPTIONS");
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get(allow)).toBe(site);
+      for (const origin of ["https://evil.example", site + ".evil", "null"]) {
+        const refused = await call(origin);
+        expect(refused.status).toBe(403);
+        expect(refused.headers.get(allow)).toBe(null);
+        expect((await call(origin, "OPTIONS")).status).toBe(403);
+      }
+      const res = await call(site);
+      expect(res.headers.get(allow)).toBe(site);
+      const { ticket } = (await res.json()) as { ticket: string };
+      const connect = (origin: string) =>
+        runtime.dispatchFetch("http://localhost/sync/socket", {
+          headers: {
+            Origin: origin,
+            Upgrade: "websocket",
+            "Sec-WebSocket-Protocol": ticket,
+          },
+        });
+      // A ticket works only on the site it was issued to.
+      expect((await connect("http://localhost")).status).toBe(403);
+      expect((await connect("https://evil.example")).status).toBe(403);
+      const ok = await connect(site);
+      expect(ok.status).toBe(101);
+      ok.webSocket!.accept();
+      ok.webSocket!.close();
+    });
+    test("a ticket signed with the previous secret still connects during rotation", async () => {
+      const ticket = async (secret: string) => {
+        const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64url");
+        const payload = b64(
+          new TextEncoder().encode(
+            JSON.stringify({
+              user: { id: "reader", expires: Date.now() + 60000 },
+              topic: "team:43",
+              origin: "http://localhost",
+              until: Date.now() + 60000,
+            }),
+          ),
+        );
+        const key = await crypto.subtle.importKey(
+          "raw",
+          new TextEncoder().encode(secret),
+          { name: "HMAC", hash: "SHA-256" },
+          false,
+          ["sign"],
+        );
+        const sig = await crypto.subtle.sign(
+          "HMAC",
+          key,
+          new TextEncoder().encode(payload),
+        );
+        return payload + "." + b64(new Uint8Array(sig));
+      };
+      const connect = async (secret: string) =>
+        runtime.dispatchFetch("http://localhost/sync/socket", {
+          headers: {
+            Origin: "http://localhost",
+            Upgrade: "websocket",
+            "Sec-WebSocket-Protocol": await ticket(secret),
+          },
+        });
+      const ok = await connect(previous);
+      expect(ok.status).toBe(101);
+      ok.webSocket!.accept();
+      ok.webSocket!.close();
+      expect((await connect(crypto.randomUUID())).status).toBe(403);
+    });
   });

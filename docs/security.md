@@ -6,6 +6,8 @@ Permission decisions and result rows come from the same primary snapshot. SQL gu
 
 The transport bounds HTTP bodies, socket messages, stored subscription state, subscriptions per socket and sockets per room. Rooms enforce a per-socket message rate. Bind a Cloudflare rate limiter as `SYNC_RATE_LIMIT` for HTTP and upgrade admission. The sample video upload stores bytes in R2, confirms object existence before publication, and serves short-lived signed playback links. Keep R2 buckets private.
 
-Local tests cover invalid tickets and origins, refused tickets, slot release after revocation, staff and guest projections, enrollment expiry, access removal, failed mutation guards, retries, stale sockets and database restores. Validate the actual application's origin, session revocation, grants, upload controls, and Cloudflare limits in its target account before exposing private data.
+Local tests cover invalid tickets and origins, refused tickets, slot release after revocation, staff and guest projections, enrollment expiry, access removal, failed mutation guards, retries, stale sockets and database restores. To rotate the signing secret, deploy with the old value in `SYNC_SECRET_PREVIOUS` and the new one in `SYNC_SECRET`, wait two minutes, then remove the previous value.
+
+Validate the actual application's origin, session revocation, grants, upload controls, and Cloudflare limits in its target account before exposing private data.
 
 To report a vulnerability, follow [the security policy](../SECURITY.md).

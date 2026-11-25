@@ -13,7 +13,7 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pack, useTarballs } from "./pack";
+import { archive, pack, useTarballs } from "./pack";
 
 const root = resolve(import.meta.dir, "..");
 const ref = process.argv[2] ?? "75fb628";
@@ -111,13 +111,11 @@ async function browser(client: string, base: string) {
 }
 async function bundle(name: string) {
   const out = join(work, name);
-  const built = await Bun.build({
-    entrypoints: [join(app, "node_modules/@liverow/client/index.ts")],
-    outdir: out,
-    target: "browser",
-  });
-  if (!built.success) throw Error(built.logs.join("\n"));
-  return join(out, "index.js");
+  const entry = join(app, name + ".ts");
+  writeFileSync(entry, 'export * from "@liverow/client"');
+  // A separate process, because Bun remembers the replaced release.
+  await $`bun build ${entry} --outdir ${out} --target browser`.quiet();
+  return join(out, name + ".js");
 }
 const Native = WebSocket;
 // Browsers add Origin themselves.
@@ -135,7 +133,7 @@ try {
   mkdirSync(old);
   await $`git archive ${ref} | tar x -C ${old}`.cwd(root).quiet();
   await $`bun install --frozen-lockfile --ignore-scripts`.cwd(old).quiet();
-  const before = pack(old, join(work, "before"));
+  const before = archive(old, join(work, "before"));
   const after = pack(root, join(work, "after"));
 
   mkdirSync(app);
@@ -149,7 +147,10 @@ try {
         "@liverow/d1": "",
         "@liverow/server": "",
       },
-      devDependencies: { "@liverow/cli": "", wrangler: "4.154.0" },
+      devDependencies: {
+        "@liverow/cli": "",
+        wrangler: process.env.WRANGLER_VERSION ?? "4.154.0",
+      },
     }),
   );
   useTarballs(app, before);
@@ -230,6 +231,16 @@ try {
   useTarballs(app, after);
   await $`rm -rf node_modules bun.lock`.cwd(app);
   await $`bun install`.cwd(app).quiet();
+  const node =
+    await $`node --input-type=module -e "await import('@liverow/core');await import('@liverow/d1');await import('@liverow/client')"`
+      .cwd(app)
+      .quiet()
+      .nothrow();
+  check(
+    "packages load in plain Node.js",
+    !node.exitCode,
+    node.stderr.toString(),
+  );
   const clean = await cli("check");
   check(
     "check passes after upgrade",

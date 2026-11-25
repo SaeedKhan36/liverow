@@ -24,14 +24,22 @@ type Channel = {
   close?: ReturnType<typeof setTimeout>;
   poll?: ReturnType<typeof setInterval>;
 };
-export function createClient(base = location.origin) {
+export type ClientOptions = {
+  // The Worker's address. Defaults to the page's own.
+  base?: string;
+  // Sent with every request, for example a bearer token. Called each time so it can be refreshed.
+  headers?: () => Record<string, string> | Promise<Record<string, string>>;
+};
+export function createClient(options: string | ClientOptions = {}) {
+  const { base = location.origin, headers } =
+    typeof options === "string" ? { base: options } : options;
   const entries = new Map<string, Entry>(),
     rooms = new Map<string, Channel>();
   async function post<T>(path: string, body: unknown) {
     const res = await fetch(new URL("/sync/" + path, base), {
       method: "POST",
       credentials: "include",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...(await headers?.()), "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
     if (!res.ok)
@@ -252,11 +260,11 @@ export function createClient(base = location.origin) {
       const status = (err as any).status;
       if (status === 403 || status === 401) {
         update(e, "denied");
-        e.timer = setTimeout(() => attach(e), 30000);
+        e.timer = setTimeout(() => attach(e), 30000 * spread());
       } else if (status === 400) update(e, "error");
       else {
         update(e, "reconnecting");
-        e.timer = setTimeout(() => attach(e), 1500);
+        e.timer = setTimeout(() => attach(e), 1500 * spread());
       }
     }
   }
@@ -312,4 +320,6 @@ export function createClient(base = location.origin) {
       entries.get(stable([name, args]))?.view ?? loading,
   };
 }
+// Keep viewers from asking again at the same moment.
+const spread = () => 0.75 + Math.random() * 0.5;
 const loading: View = { status: "loading" };

@@ -47,6 +47,7 @@ const app: App<TeamEnv> = {
       },
     }),
   },
+  origins: ["https://app.example"],
   sweep: "after-writes",
   mutations: {
     add: mutation({

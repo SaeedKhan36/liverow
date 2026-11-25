@@ -1,6 +1,7 @@
 import { test, expect } from "vitest";
 import {
   existsSync,
+  renameSync,
   statSync,
   mkdtempSync,
   mkdirSync,
@@ -39,6 +40,12 @@ test("a third schema from init runs a live read using the same workspace package
         resolve("packages", pkg),
         join(dir, "node_modules/@liverow", pkg),
       );
+    // A commented wrangler.jsonc works the same way.
+    renameSync(join(dir, "wrangler.json"), join(dir, "wrangler.jsonc"));
+    writeFileSync(
+      join(dir, "wrangler.jsonc"),
+      "// comment\n" + readFileSync(join(dir, "wrangler.jsonc"), "utf8"),
+    );
     cli("generate");
     const script = execFileSync(
       "bun",

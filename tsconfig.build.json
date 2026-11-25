@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "rootDir": "packages",
+    "outDir": "dist"
+  },
+  "include": [
+    "packages/core",
+    "packages/d1",
+    "packages/server",
+    "packages/client",
+    "packages/react",
+    "packages/neon"
+  ]
+}

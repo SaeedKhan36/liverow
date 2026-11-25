@@ -12,6 +12,8 @@ export type Env = {
   DB?: D1Database;
   ROOMS: DurableObjectNamespace;
   SYNC_SECRET: string;
+  // Still accepted while a rotation rolls out. Remove it after two minutes.
+  SYNC_SECRET_PREVIOUS?: string;
   SYNC_METRICS?: string;
   SYNC_RATE_LIMIT?: {
     limit(input: { key: string }): Promise<{ success: boolean }>;
@@ -43,6 +45,8 @@ export type App<E extends Env = Env> = {
   store?: (env: E) => Store;
   // "always" queries the database every minute. "after-writes" skips the minute check while no
   // engine write has happened, so an idle database can sleep. Direct SQL edits then wait.
+  // Other sites allowed to call this Worker from a browser, for example "https://app.example.com".
+  origins?: string[];
   sweep?: "always" | "after-writes";
   rules: Record<string, { topics: readonly string[] }>;
   queries: Record<string, Query<any>>;
@@ -265,7 +269,24 @@ async function key(secret: string) {
     ["sign", "verify"],
   );
 }
+async function verified(env: Env, payload: string, sig: string) {
+  for (const secret of [env.SYNC_SECRET, env.SYNC_SECRET_PREVIOUS])
+    if (
+      secret &&
+      (await crypto.subtle.verify(
+        "HMAC",
+        await key(secret),
+        unbase(sig),
+        enc.encode(payload),
+      ))
+    )
+      return true;
+  return false;
+}
 export function engine<E extends Env>(app: App<E>) {
+  for (const origin of app.origins ?? [])
+    if (!URL.canParse(origin) || new URL(origin).origin !== origin)
+      throw Error("Invalid origin " + origin);
   const shape = (template: string) =>
     template
       .split(":")
@@ -286,9 +307,17 @@ export function engine<E extends Env>(app: App<E>) {
   }
   return {
     async fetch(r: Request, env: E, ctx: ExecutionContext) {
+      const url = new URL(r.url),
+        path = url.pathname,
+        origin = r.headers.get("Origin");
+      const other = !!origin && !!app.origins?.includes(origin);
+      const headers = new Headers({ "Cache-Control": "no-store" });
+      if (app.origins?.length) headers.set("Vary", "Origin");
+      if (other) {
+        headers.set("Access-Control-Allow-Origin", origin);
+        headers.set("Access-Control-Allow-Credentials", "true");
+      }
       try {
-        const url = new URL(r.url),
-          path = url.pathname;
         if (
           env.SYNC_RATE_LIMIT &&
           !(
@@ -298,31 +327,32 @@ export function engine<E extends Env>(app: App<E>) {
           ).success
         )
           throw new Failure(429, "rate_limit");
-        if (r.headers.has("Origin") && r.headers.get("Origin") !== url.origin)
+        if (origin && origin !== url.origin && !other)
           throw new Failure(403, "wrong_origin");
+        if (other && r.method === "OPTIONS") {
+          headers.set("Access-Control-Allow-Methods", "POST");
+          headers.set(
+            "Access-Control-Allow-Headers",
+            "content-type, authorization",
+          );
+          headers.set("Access-Control-Max-Age", "600");
+          return new Response(null, { status: 204, headers });
+        }
         if (path === "/sync/socket") {
           if (
-            r.headers.get("Origin") !== url.origin ||
+            !origin ||
             r.headers.get("Upgrade")?.toLowerCase() !== "websocket"
           )
             throw new Failure(403, "invalid_upgrade");
           const token = r.headers.get("Sec-WebSocket-Protocol") ?? "",
             [payload, sig, ...rest] = token.split(".");
           try {
-            if (
-              rest.length ||
-              !(await crypto.subtle.verify(
-                "HMAC",
-                await key(env.SYNC_SECRET),
-                unbase(sig),
-                enc.encode(payload),
-              ))
-            )
+            if (rest.length || !(await verified(env, payload, sig)))
               throw Error();
             const ticket = JSON.parse(
               new TextDecoder().decode(unbase(payload)),
             );
-            if (ticket.until <= Date.now() || ticket.origin !== url.origin)
+            if (ticket.until <= Date.now() || ticket.origin !== origin)
               throw Error();
             return env.ROOMS.get(env.ROOMS.idFromName(ticket.topic)).fetch(
               "https://room/connect",
@@ -390,7 +420,7 @@ export function engine<E extends Env>(app: App<E>) {
               JSON.stringify({
                 user,
                 topic,
-                origin: url.origin,
+                origin: origin ?? url.origin,
                 until: Math.min(user.expires, Date.now() + 60000),
               }),
             ),
@@ -411,16 +441,14 @@ export function engine<E extends Env>(app: App<E>) {
               ),
           };
         } else throw new Failure(404, "unknown_route");
-        return Response.json(result, {
-          headers: { "Cache-Control": "no-store" },
-        });
+        return Response.json(result, { headers });
       } catch (e) {
         if (!(e instanceof Failure)) console.error(e);
         return Response.json(
           { error: e instanceof Failure ? e.message : "internal_error" },
           {
             status: e instanceof Failure ? e.status : 500,
-            headers: { "Cache-Control": "no-store" },
+            headers,
           },
         );
       }

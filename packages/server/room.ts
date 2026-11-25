@@ -27,7 +27,9 @@ type Attachment = {
 };
 type Target = { ws: WebSocket; subId: string };
 const size = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
-export function makeRoom<E extends Env>(app: App<E>) {
+export function makeRoom<E extends Env>(
+  app: App<E>,
+): new (ctx: DurableObjectState, env: E) => DurableObject<E> {
   return class Room extends DurableObject<E> {
     private dirty = false;
     private joining: Target[] = [];

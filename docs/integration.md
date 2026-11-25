@@ -77,9 +77,22 @@ Call it from the page with `await client.mutate("addTask", { title: "Plan" })`. 
 Run `bun x @liverow/cli init` in the project, then:
 
 - Install the packages: `bun add @liverow/server @liverow/d1 @liverow/client` and `bun add -d @liverow/cli wrangler@4.154.0`. Add `"generate": "liverow generate"` and similar scripts.
-- If you already have `wrangler.json`, merge the `DB` binding, the `ROOMS` Durable Object binding and its `new_sqlite_classes` migration, and the minute schedule. With `wrangler.toml` or `wrangler.jsonc`, the CLI cannot read your settings yet. It needs `wrangler.json`.
+- If you already have `wrangler.json`, merge the `DB` binding, the `ROOMS` Durable Object binding and its `new_sqlite_classes` migration, and the minute schedule. The CLI reads `wrangler.json` and `wrangler.jsonc`. Convert `wrangler.toml` first.
 - Serve `/sync/*` with the engine and keep your other routes. Export the `SyncRoom` class from your Worker.
 - If `init` skipped `.dev.vars`, add `.dev.vars*` to `.gitignore`, then set a `SYNC_SECRET` of at least 32 random characters in it.
 - If your Worker already has a `scheduled` handler, call the engine's from it.
+
+## Frontend on another site, or mobile
+
+List the exact sites in the app: `origins: ["https://app.example.com"]`. Everything else stays refused. Then point the client at the Worker:
+
+```ts
+const client = createClient({
+  base: "https://api.example.com",
+  headers: async () => ({ Authorization: "Bearer " + (await getToken()) }),
+});
+```
+
+Read that header in `authenticate`. If you use cookies instead, they must be `SameSite=None; Secure` when the two are on unrelated domains, and your own routes then need CSRF protection. The live connection always requires an `Origin` header that matches the one its ticket was issued to. Browsers send it. Native apps must set it.
 
 Read [operations](operations.md) before deploying.

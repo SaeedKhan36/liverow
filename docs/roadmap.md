@@ -1,0 +1,68 @@
+# Production plan
+
+Written 2026-11-25. The repository stays private until the gates below pass.
+
+## What LiveRow must promise
+
+A permitted viewer ends up with the right screen, no private data reaches anyone else, and an app can be upgraded, restored and monitored by people who did not write the engine. Everything else is secondary.
+
+## Where it stands
+
+| Area | Evidence | Still missing |
+|---|---|---|
+| Correctness | Unit, browser, upgrade and live Cloudflare checks pass | Long soak test, random failure testing |
+| Load | 1,000 viewers on one topic, 0.53 s p95, 0 errors, one run | Repeat runs, several regions, more than 1,200 viewers |
+| Security | Tickets, origins, access checks and limits are tested | Independent review |
+| Databases | D1 live on Cloudflare. PostgreSQL locally | Real Neon through Hyperdrive |
+| Adoption | Guide, compiled packages, cross-site and token login | A newcomer who finishes the guide alone |
+| Operations | Runbook, restore steps, optional metrics | Alerts and a practised restore on Cloudflare |
+
+## Phase A: trust the engine
+
+1. **Soak test.** Several hours of random writes, disconnects, revoked access, Worker deploys and lost notifications. Pass: no stale viewer, no leak, no topic stuck pending.
+2. **Neon.** Run the contract, recovery and permission tests on an empty Neon project through Hyperdrive, in both `sweep` modes, and confirm it really sleeps. Pass: same results as local PostgreSQL.
+3. **Restore drill.** Restore a Cloudflare test database to an earlier time with viewers connected, following only the runbook.
+4. **Failure alerts.** Emit one structured event for failed notifications, failed reads and topics pending for over five minutes. Document an alert for each.
+5. **Independent security review** of tickets, origins, access queries, limits and the CLI.
+
+## Phase B: cost and scale
+
+Measure before changing anything. Current limits to work on, largest first:
+
+1. **One room holds 1,200 viewers.** Split a busy topic into parts (`topic#0…N`), each with its own handled version. Pass: 5,000 viewers within 1 second p95.
+2. **Every change sends the full result to every viewer.** Send nothing when the result is unchanged, then consider row differences. Pass: lower Durable Object time on the load test.
+3. **About 13 D1 rows written per save.** Make the debugging log optional once saves no longer depend on it. Pass: fewer rows per save, same recovery tests.
+4. **Reconnecting 1,000 viewers took about 15 seconds** from one computer. Repeat from several regions to separate network time from engine time.
+5. **Cost table.** Publish measured rows, requests and active time for 100, 1,000 and 10,000 viewers.
+
+## Phase C: developer experience
+
+1. Newcomer trial of the guide, then fix every place they stopped. Do this early, because it can change the API.
+2. Typed query and mutation names shared between server and client.
+3. Optimistic updates, then pagination helpers.
+4. A small page showing topics, viewers and pending changes for debugging.
+5. Ready-made login examples for two common providers.
+
+## Phase D: release
+
+1. Confirm the name is usable: npm organisation, domain and trademark search. `@liverow/core` was not on npm on 2026-11-25, which does not reserve the scope.
+2. Two outside apps run it for two weeks without a correctness bug.
+3. Make the repository public, enable private vulnerability reporting, protect `main`, publish with provenance from CI, and require two-factor login on npm.
+4. State a support window and freeze protocol 1 for 1.0.
+
+## Business choices
+
+These need the owner's decision. The recommendation is listed first.
+
+| Choice | Recommendation | Alternative | Decide by |
+|---|---|---|---|
+| Product | Open SDK in the customer's own Cloudflare account | Hosted service: needs customer isolation, billing, on-call and data agreements | Before phase D |
+| First customers | Small teams already on Cloudflare D1 | Neon users | After phase A |
+| Income | Paid support and a paid dashboard, engine stays MIT | Usage-based hosting | After two outside apps |
+| Brand account | Separate GitHub and npm organisation, and a separate Cloudflare account | Personal accounts | Before phase D |
+
+Testing currently shares a Cloudflare account, and its free quota, with another project. A separate account removes that risk.
+
+## Not planned yet
+
+Offline editing, live text search, native SDKs, and copying data between D1 and Neon.

@@ -6,7 +6,7 @@ LiveRow pushes named database queries to browsers using Cloudflare Workers, D1 a
 
 ## Run a sample
 
-Use Bun and Node.js 22.12 or newer. Wrangler is pinned to 4.154.0.
+Use Bun and Node.js 22.12 or newer. Wrangler 4.154 to 4.168 is supported.
 
 ```sh
 bun install --frozen-lockfile
@@ -29,4 +29,4 @@ bun run test:browser
 
 Vitest runs adapter, CLI, client and forced-hibernation tests. The Postgres contract suite starts a disposable local PostgreSQL instance. Playwright launches both Workers with disposable D1 and R2 state, including a 50-socket fan-out test. `bun run test:upgrade` installs the first release in a fresh app and upgrades it to this one. Everything runs without a Cloudflare account.
 
-[Add live data to an app](docs/integration.md) · [Server and client API](docs/api.md) · [Deployment and operations](docs/operations.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md)
+[Add live data to an app](docs/integration.md) · [Server and client API](docs/api.md) · [Deployment and operations](docs/operations.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md) · [Production plan](docs/roadmap.md)
