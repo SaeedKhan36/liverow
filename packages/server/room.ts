@@ -62,6 +62,16 @@ export function makeRoom<E extends Env>(
         new WebSocketRequestResponsePair("ping", "pong"),
       );
     }
+    private failed(error: unknown, topic?: string) {
+      report(
+        app,
+        this.env,
+        (work) => this.ctx.waitUntil(work),
+        "sync.read_failed",
+        error,
+        topic === undefined ? {} : { topic },
+      );
+    }
     private serial<T>(fn: () => Promise<T>) {
       const next = this.tail.then(fn);
       this.tail = next.catch(() => {});
@@ -263,7 +273,7 @@ export function makeRoom<E extends Env>(
           try {
             await this.refresh(targets);
           } catch (e) {
-            report("sync.read_failed", e);
+            this.failed(e);
             for (const t of targets)
               this.post(t.ws, t.subId, {
                 type: "error",
@@ -305,7 +315,7 @@ export function makeRoom<E extends Env>(
         } catch (failure) {
           // Rejects when the database itself is unavailable. The minute check then retries.
           await storeFor(app, this.env).clock(topic);
-          report("sync.read_failed", failure, { topic });
+          this.failed(failure, topic);
           for (const group of chunk)
             results.push(
               await readGroups(this.env, app, [group]).then(

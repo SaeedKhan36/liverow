@@ -23,6 +23,18 @@ Set `SYNC_METRICS=1` for structured snapshot logs with viewer counts, query grou
 | `sync.read_failed` | A query or the database failed while updating viewers | Any repeat |
 | `sync.request_failed` | A request returned 500 | Any |
 
+To be told about them, send them somewhere from the app:
+
+```ts
+onFailure: (failure, env) =>
+  fetch(env.ALERT_URL, {
+    method: "POST",
+    body: JSON.stringify({ text: `${failure.event}: ${failure.error}` }),
+  }),
+```
+
+Each event is sent at most once a minute from each running copy, with the number left out. An alert that fails changes nothing else. From your own `scheduled` handler, pass the context on: `api.scheduled(event, env, ctx)`.
+
 Also alert when the schedule has not run for five minutes. Error text can contain SQL, and topics can contain encoded IDs, so restrict who can read the logs. Investigate a stale view using the following queries.
 
 ```sql

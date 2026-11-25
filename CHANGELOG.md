@@ -30,6 +30,7 @@
 - A slow part of a split topic no longer delays viewers joining its main room.
 - A team chat sample uses token login, live pages and instant sends.
 - The protocol is documented. The CLI starts the project's own Wrangler.
+- `onFailure` sends failures to an alert service.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

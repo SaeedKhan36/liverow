@@ -38,12 +38,26 @@ type Mutation<T, R = unknown> = {
   args: Schema<T>;
   build: (args: T, user: User) => { guards: Sql[]; writes: Sql[]; result: R };
 };
+export type FailureEvent = {
+  event:
+    | "sync.notify_failed"
+    | "sync.sweep_failed"
+    | "sync.read_failed"
+    | "sync.request_failed";
+  topic?: string;
+  path?: string;
+  error: string;
+  // Alerts of this kind left out since the last one.
+  suppressed: number;
+};
 export const liveQuery = <T, R = unknown>(q: Query<T, R>) => q;
 export const mutation = <T, R = unknown>(m: Mutation<T, R>) => m;
 export type App<E extends Env = Env> = {
   store?: (env: E) => Store;
   // "always" queries the database every minute. "after-writes" skips the minute check while no
   // engine write has happened, so an idle database can sleep. Direct SQL edits then wait.
+  // Called for failures, to alert someone. At most once a minute per event in each running copy.
+  onFailure?: (failure: FailureEvent, env: E) => unknown;
   // How many rooms share a topic's viewers, up to 64. One room holds 1,200. Each change reads the
   // topic's queries once per room. Raising or lowering it later is safe.
   parts?: (topic: string, env: E) => number;
@@ -225,9 +239,9 @@ export async function readGroups(
     }),
   );
 }
-async function write(
-  env: Env,
-  app: App<any>,
+async function write<E extends Env>(
+  env: E,
+  app: App<E>,
   body: any,
   user: User,
   ctx: ExecutionContext,
@@ -259,7 +273,14 @@ async function write(
     Promise.all(
       saved.changes.map((row) =>
         notify(env, row.topic, row.version).catch((error) =>
-          report("sync.notify_failed", error, { topic: row.topic }),
+          report(
+            app,
+            env,
+            (work) => ctx.waitUntil(work),
+            "sync.notify_failed",
+            error,
+            { topic: row.topic },
+          ),
         ),
       ),
     ),
@@ -287,7 +308,14 @@ async function sweeper(
   return (await res.json()) as { at: number | null };
 }
 // One JSON line per failure, so log alerts can match on the event name.
-export function report(event: string, error: unknown, detail: object = {}) {
+export function report<E extends Env>(
+  app: App<E>,
+  env: E,
+  wait: (work: Promise<unknown>) => void,
+  event: FailureEvent["event"],
+  error: unknown,
+  detail: { topic?: string; path?: string } = {},
+) {
   console.error(
     JSON.stringify({
       event,
@@ -296,7 +324,30 @@ export function report(event: string, error: unknown, detail: object = {}) {
         error instanceof Error ? (error.stack ?? error.message) : String(error),
     }),
   );
+  if (!app.onFailure) return;
+  const seen = alerts.get(app) ?? new Map();
+  alerts.set(app, seen);
+  const last = seen.get(event);
+  if (last && Date.now() - last.at < 60000) {
+    last.suppressed++;
+    return;
+  }
+  seen.set(event, { at: Date.now(), suppressed: 0 });
+  const failure: FailureEvent = {
+    event,
+    ...detail,
+    error: error instanceof Error ? error.message : String(error),
+    suppressed: last?.suppressed ?? 0,
+  };
+  // A broken alert must not break the app.
+  wait(
+    (async () => app.onFailure!(failure, env))().catch((e) => console.error(e)),
+  );
 }
+const alerts = new WeakMap<
+  object,
+  Map<string, { at: number; suppressed: number }>
+>();
 // Part 0 is the topic's main room. It forwards changes to the others. Topics never contain NUL.
 export const partName = (topic: string, part: number) =>
   part ? topic + "\0" + part : topic;
@@ -394,6 +445,35 @@ export function engine<E extends Env>(app: App<E>) {
     for (const table of q.reads)
       if (!app.rules[table]?.topics.some((t) => shape(t) === shape(q.template)))
         throw Error("Missing topic rule for " + name + " on " + table);
+  }
+  async function sweep(
+    env: E,
+    failed: (error: unknown, topic: string) => void,
+  ) {
+    const idle = app.sweep === "after-writes";
+    const started = Date.now();
+    const armed = idle ? (await sweeper(env, "GET")).at : null;
+    if (idle && armed === null) return;
+    const db = storeFor(app, env);
+    let after: string | null = null;
+    let found = false;
+    while (true) {
+      const results = await db.pending(after);
+      if (!results.length) break;
+      found = true;
+      await Promise.allSettled(
+        results.map((r) => notify(env, r.topic, r.version)),
+      ).then((items) =>
+        items.forEach((i, n) => {
+          if (i.status === "rejected") failed(i.reason, results[n].topic);
+        }),
+      );
+      after = results.at(-1)!.topic;
+    }
+    await db.cleanup();
+    // Wait out slow transactions before sleeping. A newer write keeps the state armed.
+    if (armed !== null && !found && armed < started - 120000)
+      await sweeper(env, "DELETE", { at: armed });
   }
   return {
     async fetch(r: Request, env: E, ctx: ExecutionContext) {
@@ -532,7 +612,15 @@ export function engine<E extends Env>(app: App<E>) {
         } else throw new Failure(404, "unknown_route");
         return Response.json(result, { headers });
       } catch (e) {
-        if (!(e instanceof Failure)) report("sync.request_failed", e, { path });
+        if (!(e instanceof Failure))
+          report(
+            app,
+            env,
+            (work) => ctx.waitUntil(work),
+            "sync.request_failed",
+            e,
+            { path },
+          );
         return Response.json(
           { error: e instanceof Failure ? e.message : "internal_error" },
           {
@@ -542,34 +630,27 @@ export function engine<E extends Env>(app: App<E>) {
         );
       }
     },
-    async scheduled(_: ScheduledController, env: E) {
-      const idle = app.sweep === "after-writes";
-      const started = Date.now();
-      const armed = idle ? (await sweeper(env, "GET")).at : null;
-      if (idle && armed === null) return;
-      const db = storeFor(app, env);
-      let after: string | null = null;
-      let found = false;
-      while (true) {
-        const results = await db.pending(after);
-        if (!results.length) break;
-        found = true;
-        await Promise.allSettled(
-          results.map((r) => notify(env, r.topic, r.version)),
-        ).then((items) =>
-          items.forEach((i, n) => {
-            if (i.status === "rejected")
-              report("sync.sweep_failed", i.reason, {
-                topic: results[n].topic,
-              });
-          }),
+    async scheduled(
+      _: ScheduledController,
+      env: E,
+      ctx?: Pick<ExecutionContext, "waitUntil">,
+    ) {
+      const failed = (error: unknown, topic?: string) =>
+        report(
+          app,
+          env,
+          (work) => ctx?.waitUntil(work),
+          "sync.sweep_failed",
+          error,
+          topic === undefined ? {} : { topic },
         );
-        after = results.at(-1)!.topic;
+      try {
+        await sweep(env, failed);
+      } catch (error) {
+        // The whole check failed, for example because the database is down.
+        failed(error);
+        throw error;
       }
-      await db.cleanup();
-      // Wait out slow transactions before sleeping. A newer write keeps the state armed.
-      if (armed !== null && !found && armed < started - 120000)
-        await sweeper(env, "DELETE", { at: armed });
     },
   };
 }

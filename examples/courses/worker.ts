@@ -188,8 +188,12 @@ export default {
       },
     });
   },
-  async scheduled(event: ScheduledController, e: CourseEnv) {
-    await api.scheduled(event, e);
+  async scheduled(
+    event: ScheduledController,
+    e: CourseEnv,
+    ctx: ExecutionContext,
+  ) {
+    await api.scheduled(event, e, ctx);
     const { results } = await e.DB.prepare(
       "SELECT id FROM videos WHERE state!='published' AND created_at<unixepoch()-86400 LIMIT 50",
     ).all<{ id: string }>();

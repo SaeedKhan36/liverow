@@ -5,6 +5,7 @@ import {
   mutation,
   type App,
   type Env,
+  type FailureEvent,
 } from "../../packages/server";
 import { topicKey } from "../../packages/core";
 import { neonStore } from "../../packages/neon";
@@ -13,7 +14,12 @@ declare const USE_PG: boolean;
 declare const CAP: number;
 type SoakEnv = Env & { HYPERDRIVE: Hyperdrive; PARTS?: string };
 const p = (n: number) => (USE_PG ? "$" + n : "?");
+const alerts: FailureEvent[] = [];
 const app: App<SoakEnv> = {
+  onFailure: async (failure) => {
+    alerts.push(failure);
+    throw Error("A broken alert");
+  },
   rules,
   // Set by the attack tests. The random-failure test leaves it unset.
   socketsPerUser: CAP || undefined,
@@ -86,4 +92,11 @@ const app: App<SoakEnv> = {
   },
 };
 export class SyncRoom extends makeRoom(app) {}
-export default engine(app);
+const api = engine(app);
+export default {
+  ...api,
+  fetch: (r: Request, env: SoakEnv, ctx: ExecutionContext) =>
+    new URL(r.url).pathname === "/alerts"
+      ? Response.json(alerts)
+      : api.fetch(r, env, ctx),
+};

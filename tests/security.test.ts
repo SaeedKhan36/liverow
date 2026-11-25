@@ -338,3 +338,44 @@ test("one user cannot fill a room", async () => {
   });
   for (const ws of [...held.slice(1), other.webSocket!]) ws.close();
 });
+
+test("failures raise one alert a minute, and a broken alert breaks nothing", async () => {
+  const alerts = async () =>
+    (await (await mf.dispatchFetch(base + "/alerts")).json()) as any[];
+  const fail = () =>
+    post(
+      "mutate",
+      {
+        name: "sql",
+        args: { statement: "INSERT INTO nowhere VALUES(1)" },
+        mutationId: crypto.randomUUID(),
+      },
+      "alice",
+    );
+  for (let i = 0; i < 5; i++) expect((await fail()).status).toBe(500);
+  const requests = (await alerts()).filter(
+    (a) => a.event === "sync.request_failed",
+  );
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toMatchObject({ path: "/sync/mutate", suppressed: 0 });
+  // Refusals are normal and raise nothing.
+  const before = (await alerts()).length;
+  await post("read", { name: "team", args: { team: "A" } }, "bob");
+  expect((await alerts()).length).toBe(before);
+  // The database disappears under a room and under the minute check.
+  const db = await mf.getD1Database("DB");
+  const viewer = await socket();
+  viewer.subscribe("s");
+  await vi.waitFor(() => expect(viewer.seen).toHaveLength(1));
+  await db.prepare("ALTER TABLE _sync_topic RENAME TO hidden").run();
+  viewer.subscribe("again");
+  await vi.waitFor(async () =>
+    expect((await alerts()).map((a) => a.event)).toContain("sync.read_failed"),
+  );
+  await (await mf.getWorker()).scheduled({ cron: "* * * * *" }).catch(() => {});
+  await vi.waitFor(async () =>
+    expect((await alerts()).map((a) => a.event)).toContain("sync.sweep_failed"),
+  );
+  await db.prepare("ALTER TABLE hidden RENAME TO _sync_topic").run();
+  viewer.ws.close();
+});
