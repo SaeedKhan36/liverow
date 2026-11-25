@@ -14,6 +14,8 @@ Measured on Cloudflare on 2026-11-25 with the shop sample. 5,200 connections and
 
 Pushing a change to viewers uses no request per viewer: Cloudflare does not charge for outgoing WebSocket messages. A change reads the query's rows once per query and room, not once per viewer. An idle room hibernates. Heartbeats do not wake it.
 
+Changing one row of a 200-row list for 1,000 viewers sent 260 KB in all, against 4,481 KB when the whole list is sent. Measured locally on 2026-11-25. Cloudflare does not charge for this traffic, but your users' phones carry it.
+
 ## Estimated month
 
 Calculated from the table, not billed. Each viewer connects four times a day, each save is an upsert that touches one topic in one room, and a query returns 50 rows.
