@@ -28,6 +28,7 @@
 - `livePages` and `createLivePagesHook` load live lists page by page.
 - The CLI explains mistakes in one line and has help.
 - A slow part of a split topic no longer delays viewers joining its main room.
+- A team chat sample uses token login, live pages and instant sends.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

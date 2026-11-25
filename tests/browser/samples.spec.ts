@@ -316,13 +316,11 @@ test("course viewer catches up after offline publishing and a missing notificati
   await disconnect(viewer);
   await expect(viewer.locator("#lectures-status")).toHaveText("reconnecting");
   await editor.locator("#title").fill("Offline lecture");
-  await editor
-    .locator("#file")
-    .setInputFiles({
-      name: "offline.mp4",
-      mimeType: "video/mp4",
-      buffer: Buffer.from("stored offline lesson"),
-    });
+  await editor.locator("#file").setInputFiles({
+    name: "offline.mp4",
+    mimeType: "video/mp4",
+    buffer: Buffer.from("stored offline lesson"),
+  });
   await editor.getByText("Upload and publish").click();
   await expect(editor.locator("#message")).toHaveText("Saved");
   await viewer.context().setOffline(false);

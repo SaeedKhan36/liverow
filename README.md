@@ -2,31 +2,36 @@
 
 # LiveRow
 
-LiveRow pushes named database queries to browsers using Cloudflare Workers, D1 and WebSocket Durable Objects. Applications define their own tables, SQL, login and audiences. The course and shop examples import the same engine packages.
+When data changes in your database, every permitted screen shows it without a refresh. LiveRow runs in your own Cloudflare account, on Workers and Durable Objects, with D1 or PostgreSQL (Neon). You bring your tables, SQL, login and permissions.
 
-## Run a sample
+**Alpha.** Not on npm yet. No independent security review and no production customers yet.
 
-Use Bun and Node.js 22.12 or newer. Wrangler 4.154 to 4.168 is supported.
+## What you get
 
-```sh
-bun install --frozen-lockfile
-cd examples/courses
-bun run dev
-```
+- **Live queries** with a React hook, or without a framework
+- **Recovery:** a dropped connection, lost message or direct SQL edit still ends with the right screen
+- **Permissions** checked in the same database read as the data, before every update
+- **Safe saves:** a repeat happens once, a refusal writes nothing
+- **Instant updates** that are undone if refused, and **live pages** for long lists
+- **Login** with any provider that issues standard tokens
+- **Tools** to create, check, deploy, inspect and restore an app
 
-Open the printed local URL in two separate browser profiles. In one, sign in with the generated editor password, choose an MP4 and publish a lecture. The guest profile receives the title and playback button. The video bytes stay in local R2. Local credentials persist in the sample’s ignored `.dev.vars` file. Stop the server with Ctrl+C.
+## Start
 
-For the shop, run `bun run dev` in `examples/shop`. Change a product quantity as the editor and watch it change in the guest profile. The order tracker requires an editor session.
+You need Node.js 22.13 or newer. Follow [Add live data to an app](docs/integration.md).
 
-## Verify
+## Samples
 
-```sh
-bun run typecheck
-bun run test
-bun x playwright install chromium
-bun run test:browser
-```
+All three use the same engine packages. They need Bun.
 
-Vitest runs adapter, CLI, client and forced-hibernation tests. The Postgres contract suite starts a disposable local PostgreSQL instance. Playwright launches both Workers with disposable D1 and R2 state, including a 50-socket fan-out test. `bun run test:upgrade` installs the first release in a fresh app and upgrades it to this one. Everything runs without a Cloudflare account.
+| Sample | Shows | Run |
+|---|---|---|
+| [Courses](examples/courses) | Roles, video upload to R2, drafts | `cd examples/courses && bun run dev` |
+| [Shop](examples/shop) | Public and private data, a busy topic split across rooms | `cd examples/shop && bun run dev` |
+| [Chat](examples/chat) | Token login, live pages, instant sends | `cd examples/chat && bun run dev` |
 
-[Add live data to an app](docs/integration.md) · [Server and client API](docs/api.md) · [Deployment and operations](docs/operations.md) · [Costs](docs/costs.md) · [When to use it](docs/compare.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md) · [Production plan](docs/roadmap.md)
+Run `bun install --frozen-lockfile` first, then open the printed address in two browser profiles.
+
+## Read more
+
+[API](docs/api.md) · [Deploy and operate](docs/operations.md) · [Costs](docs/costs.md) · [When to use it](docs/compare.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md) · [Production plan](docs/roadmap.md) · [Contributing](CONTRIBUTING.md)

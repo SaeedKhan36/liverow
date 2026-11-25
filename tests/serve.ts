@@ -23,6 +23,22 @@ const migration = Bun.spawnSync([
   state,
 ]);
 if (migration.exitCode) throw Error(migration.stderr.toString());
+// The chat sample needs a login provider. The tests read ready-made tokens from this file.
+let login: string[] = [];
+if (app === "chat") {
+  const { createProvider } = await import("../examples/chat/login");
+  const { keys, token } = await createProvider();
+  const tokens = Object.fromEntries(
+    await Promise.all(
+      ["ana", "ben", "eve"].map(async (user) => [user, await token(user)]),
+    ),
+  );
+  writeFileSync(
+    import.meta.dir + "/../test-results/state/chat-tokens",
+    JSON.stringify({ ...tokens, expired: await token("ana", -60) }),
+  );
+  login = ["--var", "LOGIN_KEYS:" + keys];
+}
 const worker = Bun.spawn(
   [
     "wrangler",
@@ -39,6 +55,7 @@ const worker = Bun.spawn(
     "DEMO_PASSWORD:integration-only",
     "--var",
     "STUDENT_PASSWORD:integration-student",
+    ...login,
   ],
   { stderr: "inherit", stdout: "inherit" },
 );

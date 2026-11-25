@@ -17,6 +17,7 @@
     "packages/react",
     "examples/*/worker.ts",
     "examples/*/browser.ts",
+    "examples/chat/login.ts",
     "packages/neon",
     "tests/types.ts"
   ]

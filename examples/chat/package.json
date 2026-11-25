@@ -1,0 +1,16 @@
+{
+  "name": "example-chat",
+  "private": true,
+  "dependencies": {
+    "@liverow/client": "workspace:*",
+    "@liverow/core": "workspace:*",
+    "@liverow/d1": "workspace:*",
+    "@liverow/react": "workspace:*",
+    "@liverow/server": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "scripts": {
+    "dev": "bun dev.ts && bun ../../packages/cli/index.ts dev"
+  }
+}

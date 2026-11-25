@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width" />
+  <title>Team chat</title>
+  <style>
+    body {
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+      max-width: 40rem;
+      margin: 2rem auto;
+      padding: 0 16px;
+    }
+    form {
+      display: flex;
+      gap: 0.5rem;
+    }
+    input {
+      flex: 1;
+      min-width: 0;
+      font: inherit;
+      padding: 0.4rem;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <h1>Team chat</h1>
+  <div id="chat"></div>
+  <script type="module" src="/browser.js"></script>
+</html>
