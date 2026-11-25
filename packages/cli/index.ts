@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { build } from "esbuild";
 import { parse } from "jsonc-parser";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { triggers, metadata, ident, segments, type Rules } from "@liverow/d1";
 
 // One plain line for people. LIVEROW_DEBUG=1 adds the details for a bug report.
@@ -103,8 +103,25 @@ const delta = changes(db.prepare(sql).all() as unknown as Trigger[]);
 const needsMeta = !db
   .prepare("SELECT 1 FROM sqlite_schema WHERE name='_sync_topic_pending'")
   .get();
+// The project's own Wrangler, started through Node.js so it also works on Windows, where the
+// installed command is a script that cannot be started directly.
+function wranglerCommand(): [string, string[]] {
+  // Looked up by hand: resolving through a module loader can download a missing package.
+  for (let dir = process.cwd(); ; dir = dirname(dir)) {
+    const root = join(dir, "node_modules/wrangler");
+    if (existsSync(join(root, "package.json"))) {
+      const { bin } = JSON.parse(
+        readFileSync(join(root, "package.json"), "utf8"),
+      );
+      const node = process.versions.bun ? "node" : process.execPath;
+      return [node, [join(root, bin.wrangler)]];
+    }
+    if (dirname(dir) === dir) return ["wrangler", []];
+  }
+}
+const [wranglerBin, wranglerArgs] = wranglerCommand();
 function wrangler(argv: string[], capture = false) {
-  const proc = spawnSync("wrangler", argv, {
+  const proc = spawnSync(wranglerBin, [...wranglerArgs, ...argv], {
     stdio: ["inherit", capture ? "pipe" : "inherit", "inherit"],
     maxBuffer: 64 * 1024 * 1024,
     encoding: "utf8",
@@ -361,8 +378,15 @@ else if (command === "check") {
   ]);
   await buildAssets();
   const worker = spawn(
-    "wrangler",
-    ["dev", "--local", "--config", configFile, "--test-scheduled"],
+    wranglerBin,
+    [
+      ...wranglerArgs,
+      "dev",
+      "--local",
+      "--config",
+      configFile,
+      "--test-scheduled",
+    ],
     {
       stdio: "inherit",
       env: { ...process.env, WRANGLER_SEND_METRICS: "false" },

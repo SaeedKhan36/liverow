@@ -28,3 +28,31 @@ jobs:
           name: packages
           path: packed
           retention-days: 3
+  # The command-line tool on Windows, with Node.js and npm only.
+  windows:
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.13.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packed
+      - run: |
+          mkdir app && cd app
+          echo '{"name":"app","private":true,"type":"module"}' > package.json
+          npm install ../packed/liverow-{core,d1,neon,cli,client,server}-*.tgz wrangler@4.154.0
+          npx liverow init --yes
+          npx liverow generate
+          npx wrangler d1 migrations apply DB --local
+          npx liverow check
+          npx liverow status
+          npx wrangler deploy --dry-run
