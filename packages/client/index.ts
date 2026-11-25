@@ -1,4 +1,10 @@
-import { protocol, stable, type Shape, type Snapshot } from "@liverow/core";
+import {
+  applyPatch,
+  protocol,
+  stable,
+  type Shape,
+  type Snapshot,
+} from "@liverow/core";
 type Status = "loading" | "live" | "reconnecting" | "denied" | "error";
 export type View<R = unknown> = { status: Status; data?: R[] };
 export type MutateOptions<A extends Shape = Shape> = {
@@ -218,6 +224,7 @@ export function createClient<A extends Shape = Shape>(
           version: e.snap?.version,
           queryHash: e.snap?.queryHash,
           unchanged: true,
+          patch: true,
         }),
       );
   }
@@ -324,6 +331,25 @@ export function createClient<A extends Shape = Shape>(
           return;
         }
         if (!sub) return;
+        if (m.type === "patch") {
+          try {
+            const snap = sub.snap;
+            if (
+              snap?.epoch !== m.epoch ||
+              snap?.version !== m.base ||
+              snap?.queryHash !== m.queryHash
+            )
+              throw Error("Patch does not fit");
+            m.data = applyPatch(snap!.data, m.data);
+            m.type = "result";
+            delete m.base;
+          } catch {
+            // Ask for the whole result.
+            delete sub.snap;
+            send(c, sub);
+            return;
+          }
+        }
         // The topic moved on but this result did not.
         if (
           m.type === "current" &&

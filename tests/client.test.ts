@@ -280,3 +280,29 @@ test("never shows a guess without access, after a restore, or for good", async (
   expect(t.data()).toEqual([5]);
   t.stop();
 });
+
+test("applies a patch that fits and asks for the whole result otherwise", async () => {
+  const t = await optimistic();
+  t.socket.push({
+    type: "patch",
+    base: 1,
+    version: 2,
+    epoch: "a",
+    data: [[0, 1], [{ item: 2 }]],
+  });
+  expect(t.data()).toEqual([1, 2]);
+  for (const bad of [
+    { base: 1, version: 3, epoch: "a", data: [[0, 1]] },
+    { base: 2, version: 3, epoch: "b", data: [[0, 1]] },
+    { base: 2, version: 3, epoch: "a", queryHash: "other", data: [[0, 1]] },
+    { base: 2, version: 3, epoch: "a", data: [[5, 9]] },
+  ]) {
+    t.socket.push({ version: 2, epoch: "a", data: [1, 2] });
+    const sent = t.socket.sent.length;
+    t.socket.push({ type: "patch", ...bad });
+    expect(t.socket.sent.length).toBe(sent + 1);
+    expect(t.socket.sent.at(-1).version).toBeUndefined();
+    expect(t.data()).toEqual([1, 2]);
+  }
+  t.stop();
+});

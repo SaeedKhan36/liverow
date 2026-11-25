@@ -30,7 +30,7 @@ A permitted viewer ends up with the right screen, no private data reaches anyone
 Measure before changing anything. Current limits to work on, largest first:
 
 1. **One room holds 1,200 viewers.** Done: `parts` splits a busy topic. 3,000 local viewers in 4 rooms reached 0.33 s p95 with no errors, and the random-failure test changes the number of rooms while running. Still to do: the same on Cloudflare, then 5,000 viewers.
-2. **Every change sends the full result to every viewer.** Done: unchanged results are confirmed without resending, and a result is encoded once for all its viewers. On the next load test, p95 at 1,000 viewers fell from 533 to 298 ms. Still to do: repeat runs, then consider row differences.
+2. **Every change sends the full result to every viewer.** Done: unchanged results are confirmed without resending, and a result is encoded once for all its viewers. On the next load test, p95 at 1,000 viewers fell from 533 to 298 ms. Also done: only changed rows are sent when that is smaller. Still to do: repeat runs.
 3. **D1 rows written per save.** Cut from 15 to 10 for an edit of one row with one guard and one topic, including the acknowledgement. Next: make the debugging log optional once saves no longer depend on it.
 4. **Reconnecting 1,000 viewers took 10 to 17 seconds** from one computer. Repeat from several regions to separate network time from engine time.
 5. **Cost table.** Publish measured rows, requests and active time for 100, 1,000 and 10,000 viewers.

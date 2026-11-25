@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { protocol, stable } from "@liverow/core";
+import { diff, protocol, stable } from "@liverow/core";
 import {
   Failure,
   storeFor,
@@ -21,6 +21,8 @@ type Sub = {
   queryHash?: string;
   // This client accepts "current" with a base version. Set only for clients that ask for it.
   unchanged?: boolean;
+  // Likewise for "patch", which sends only changed rows.
+  patch?: boolean;
   dataHash?: string;
 };
 type Attachment = {
@@ -50,6 +52,8 @@ export function makeRoom<E extends Env>(
     private refreshing?: Promise<void>;
     private known?: number[];
     private registered = false;
+    // Rows last sent per result, for patches. Lost on hibernation, which costs one full result.
+    private sent = new Map<string, { hash: string; rows: string[] }>();
     private tail: Promise<unknown> = Promise.resolve();
     constructor(ctx: DurableObjectState, env: E) {
       super(ctx, env);
@@ -237,9 +241,10 @@ export function makeRoom<E extends Env>(
             version: m.version,
             queryHash: m.queryHash,
             unchanged: m.unchanged === true || undefined,
+            patch: m.patch === true || undefined,
           });
         }
-        if (size({ ...a, subs }) + subs.length * 220 > 16000)
+        if (size({ ...a, subs }) + subs.length * 240 > 16000)
           throw new Failure(413, "attachment_limit");
         a.subs = subs;
         ws.serializeAttachment(a);
@@ -339,13 +344,29 @@ export function makeRoom<E extends Env>(
           users: targets.map((t) => t.user),
         })),
       );
-      const encoded = new Map<unknown, { json: string; hash: string }>();
+      const encoded = new Map<
+        unknown,
+        { json: string; hash: string; patch?: { from: string; ops: string } }
+      >();
       for (const result of results)
         for (const snap of Array.isArray(result) ? result : []) {
           if (!snap || snap instanceof Error || encoded.has(snap.data))
             continue;
-          const json = JSON.stringify(snap.data);
-          encoded.set(snap.data, { json, hash: await digest(json) });
+          const rows = snap.data.map((row) => JSON.stringify(row));
+          const json = "[" + rows.join(",") + "]";
+          const hash = await digest(json);
+          const last = this.sent.get(snap.queryHash);
+          const ops =
+            last && last.hash !== hash ? diff(last.rows, rows) : undefined;
+          encoded.set(snap.data, {
+            json,
+            hash,
+            patch: ops && last ? { from: last.hash, ops } : undefined,
+          });
+          this.sent.delete(snap.queryHash);
+          this.sent.set(snap.queryHash, { hash, rows });
+          if (this.sent.size > 40)
+            this.sent.delete(this.sent.keys().next().value!);
         }
       for (const [index, [key, { targets }]] of batches.entries()) {
         const snaps = results[index];
@@ -373,26 +394,36 @@ export function makeRoom<E extends Env>(
           } else {
             until = Math.min(until, snap.expires);
             const { version, epoch, queryHash, expires, data } = snap;
-            const { json, hash } = encoded.get(data)!;
+            const { json, hash, patch } = encoded.get(data)!;
             const current =
               s.epoch === epoch &&
               s.version === version &&
               s.queryHash === queryHash;
-            const same =
-              s.unchanged &&
+            const follows =
               s.epoch === epoch &&
               s.queryHash === queryHash &&
-              s.dataHash === hash &&
               s.version! < version;
+            const same = s.unchanged && follows && s.dataHash === hash;
             msg = { expires, version, epoch, queryHash, type: "current" };
             if (same) msg.base = s.version;
-            else if (!current) {
+            else if (
+              !current &&
+              follows &&
+              s.patch &&
+              patch &&
+              s.dataHash === patch.from
+            ) {
+              msg.type = "patch";
+              msg.base = s.version;
+              body = patch.ops;
+            } else if (!current) {
               msg.type = "result";
               body = json;
             }
             Object.assign(s, { version, epoch, queryHash });
             // Known only after this room sent it, never from what a client claims.
-            if (s.unchanged && body !== undefined) s.dataHash = hash;
+            if ((s.unchanged || s.patch) && body !== undefined)
+              s.dataHash = hash;
           }
           ws.serializeAttachment(a);
           this.post(ws, subId, msg, body);
