@@ -31,14 +31,23 @@ const rules: Rules = (
       Buffer.from(bundled.outputFiles[0].contents).toString("base64")
   )
 ).default;
+const configFile =
+  ["wrangler.json", "wrangler.jsonc"].find((f) => existsSync(f)) ?? "";
+if (!configFile)
+  throw Error(
+    "Expected wrangler.json or wrangler.jsonc. Convert wrangler.toml to JSON to use this command",
+  );
+const config = parse(readFileSync(configFile, "utf8"));
+const usesPostgres = !config.d1_databases?.length && config.hyperdrive?.length;
 const desired = triggers(rules);
 const db = new DatabaseSync(":memory:");
 const migrations = readdirSync("migrations")
   .filter((n) => n.endsWith(".sql"))
   .sort();
-for (const file of migrations)
-  db.exec(readFileSync("migrations/" + file, "utf8"));
-for (const [table, rule] of Object.entries(rules)) {
+if (!usesPostgres)
+  for (const file of migrations)
+    db.exec(readFileSync("migrations/" + file, "utf8"));
+for (const [table, rule] of usesPostgres ? [] : Object.entries(rules)) {
   const schema = db
     .prepare("PRAGMA table_info(" + ident(table) + ")")
     .all() as unknown as {
@@ -73,13 +82,6 @@ const delta = changes(db.prepare(sql).all() as unknown as Trigger[]);
 const needsMeta = !db
   .prepare("SELECT 1 FROM sqlite_schema WHERE name='_sync_topic_pending'")
   .get();
-const configFile =
-  ["wrangler.json", "wrangler.jsonc"].find((f) => existsSync(f)) ?? "";
-if (!configFile)
-  throw Error(
-    "Expected wrangler.json or wrangler.jsonc. Convert wrangler.toml to JSON to use this command",
-  );
-const config = parse(readFileSync(configFile, "utf8"));
 function wrangler(argv: string[], capture = false) {
   const proc = spawnSync("wrangler", argv, {
     stdio: ["inherit", capture ? "pipe" : "inherit", "inherit"],
@@ -113,6 +115,9 @@ function generate() {
       { flag: "wx" },
     );
   }
+  writeTypes();
+}
+function writeTypes() {
   const type =
     "export type TrackedTable = " +
     Object.keys(rules)
@@ -138,7 +143,38 @@ async function buildAssets() {
     });
   }
 }
-if (command === "generate") generate();
+if (usesPostgres) {
+  const postgres = await import("./postgres");
+  const text = postgres.generate(rules, migrations);
+  if (command === "generate") {
+    if (text) postgres.write(text, migrations);
+    writeTypes();
+  } else if (command === "check" || command === "deploy") {
+    if (text) throw Error("Topic rules and committed migrations differ");
+    const plan = args.includes("--plan");
+    if (
+      command === "deploy" &&
+      !plan &&
+      !args.includes("--yes") &&
+      !process.stdin.isTTY
+    )
+      throw Error("Deployment requires --yes in non-interactive mode");
+    // The database must already track everything the new Worker relies on.
+    await postgres.check(rules);
+    if (command === "deploy") {
+      await buildAssets();
+      wrangler(["deploy", "--dry-run", "--config", configFile]);
+      if (!plan) {
+        const { confirm } = await import("./setup");
+        await confirm("Deploy " + config.name + "?", args.includes("--yes"));
+        wrangler(["deploy", "--config", configFile]);
+      }
+    }
+  } else
+    throw Error(
+      "With PostgreSQL this command supports generate, check and deploy",
+    );
+} else if (command === "generate") generate();
 else if (command === "check") {
   if (delta.length || needsMeta)
     throw Error("Topic rules and committed migrations differ");

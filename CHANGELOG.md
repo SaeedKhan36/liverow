@@ -23,6 +23,7 @@
 - `parts` splits a busy topic across rooms, past 1,200 viewers.
 - `mutate` can show a change at once and undo it if refused.
 - `jwtLogin` checks standard login tokens.
+- The CLI generates and checks PostgreSQL tracking.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

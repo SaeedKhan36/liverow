@@ -4,6 +4,41 @@ import { Failure, type Store, type Sql, type Change } from "@liverow/core";
 import { ident, segments, type Rules } from "@liverow/d1";
 
 const literal = (value: string) => "'" + value.replaceAll("'", "''") + "'";
+// Where the generated SQL keeps a table's tracking function.
+export const trackingName = (table: string) =>
+  "_sync_track_" +
+  createHash("sha256").update(table).digest("hex").slice(0, 32);
+export function trackingBody(rule: Rules[string]) {
+  const expressions = (prefix: string) =>
+    rule.topics
+      .map((template) =>
+        segments(template)
+          .map((part) =>
+            part.column === undefined
+              ? literal(part.value!)
+              : `upper(encode(convert_to(${prefix}.${ident(part.column)}::text,'UTF8'),'hex'))`,
+          )
+          .join(" || ':' || "),
+      )
+      .join(",");
+  const key = (row: string) =>
+    "jsonb_build_array(" +
+    [rule.key]
+      .flat()
+      .map((k) => row + "." + ident(k))
+      .join(",") +
+    ")";
+  return `DECLARE affected text[] := '{}'; item text; current_version bigint; row_key jsonb;
+  BEGIN
+   IF TG_OP <> 'INSERT' THEN affected:=affected || ARRAY[${expressions("OLD")}]; row_key:=${key("OLD")}; END IF;
+   IF TG_OP <> 'DELETE' THEN affected:=affected || ARRAY[${expressions("NEW")}]; row_key:=${key("NEW")}; END IF;
+   FOR item IN SELECT DISTINCT value FROM unnest(affected) AS value WHERE value IS NOT NULL ORDER BY value LOOP
+    INSERT INTO _sync_topic(topic,version) VALUES(item,1) ON CONFLICT(topic) DO UPDATE SET version=_sync_topic.version+1 RETURNING version INTO current_version;
+    INSERT INTO _sync_log(topic,version,table_name,row_id,op) VALUES(item,current_version,TG_TABLE_NAME,row_key,TG_OP);
+   END LOOP;
+   RETURN NULL;
+  END`;
+}
 export function postgresMigration(rules: Rules) {
   const statements = [
     `
@@ -18,39 +53,9 @@ export function postgresMigration(rules: Rules) {
  CREATE INDEX IF NOT EXISTS _sync_mutation_created ON _sync_mutation(created_at);`,
   ];
   for (const [table, rule] of Object.entries(rules)) {
-    const name =
-      "_sync_track_" +
-      createHash("sha256").update(table).digest("hex").slice(0, 32);
-    const expressions = (prefix: string) =>
-      rule.topics
-        .map((template) =>
-          segments(template)
-            .map((part) =>
-              part.column === undefined
-                ? literal(part.value!)
-                : `upper(encode(convert_to(${prefix}.${ident(part.column)}::text,'UTF8'),'hex'))`,
-            )
-            .join(" || ':' || "),
-        )
-        .join(",");
-    const key = (row: string) =>
-      "jsonb_build_array(" +
-      [rule.key]
-        .flat()
-        .map((k) => row + "." + ident(k))
-        .join(",") +
-      ")";
-    // The function body uses a quoted SQL literal so configured names cannot terminate a dollar quote.
-    const body = `DECLARE affected text[] := '{}'; item text; current_version bigint; row_key jsonb;
-  BEGIN
-   IF TG_OP <> 'INSERT' THEN affected:=affected || ARRAY[${expressions("OLD")}]; row_key:=${key("OLD")}; END IF;
-   IF TG_OP <> 'DELETE' THEN affected:=affected || ARRAY[${expressions("NEW")}]; row_key:=${key("NEW")}; END IF;
-   FOR item IN SELECT DISTINCT value FROM unnest(affected) AS value WHERE value IS NOT NULL ORDER BY value LOOP
-    INSERT INTO _sync_topic(topic,version) VALUES(item,1) ON CONFLICT(topic) DO UPDATE SET version=_sync_topic.version+1 RETURNING version INTO current_version;
-    INSERT INTO _sync_log(topic,version,table_name,row_id,op) VALUES(item,current_version,TG_TABLE_NAME,row_key,TG_OP);
-   END LOOP;
-   RETURN NULL;
-  END`;
+    const name = trackingName(table),
+      // A quoted SQL literal, so configured names cannot end a dollar quote.
+      body = trackingBody(rule);
     statements.push(`CREATE OR REPLACE FUNCTION ${ident(name)}() RETURNS trigger LANGUAGE plpgsql AS ${literal(body)};
  DROP TRIGGER IF EXISTS "_sync_track" ON ${ident(table)};
  CREATE TRIGGER "_sync_track" AFTER INSERT OR UPDATE OR DELETE ON ${ident(table)} FOR EACH ROW EXECUTE FUNCTION ${ident(name)}();`);
