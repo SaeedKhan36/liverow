@@ -95,4 +95,21 @@ const client = createClient({
 
 Read that header in `authenticate`. If you use cookies instead, they must be `SameSite=None; Secure` when the two are on unrelated domains, and your own routes then need CSRF protection. The live connection always requires an `Origin` header that matches the one its ticket was issued to. Browsers send it. Native apps must set it.
 
+## Use your login provider
+
+Any provider that issues signed JWTs (RS256 or ES256) works. Copy its issuer, your audience, and its key set address:
+
+```ts
+import { jwtLogin } from "@liverow/server";
+
+authenticate: jwtLogin({
+  issuer: "https://your-team.example.com/",
+  audience: "your-app",
+  keys: "https://your-team.example.com/.well-known/jwks.json",
+  guest: { id: "guest", minutes: 60 }, // leave out to require login
+}),
+```
+
+The user ID is the token's `sub`. The session ends when the token does, and the client asks `headers()` for a new one. Use `jwtClaims` with the same options to read roles in your own `authenticate`. Check that your provider puts your audience in the token: some use a different claim by default, and those tokens are refused.
+
 Read [operations](operations.md) before deploying.

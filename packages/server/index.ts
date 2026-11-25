@@ -574,3 +574,4 @@ export function engine<E extends Env>(app: App<E>) {
   };
 }
 export { makeRoom } from "./room";
+export { jwtClaims, jwtLogin, type JwtOptions } from "./jwt";
