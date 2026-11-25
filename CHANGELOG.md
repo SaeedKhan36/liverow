@@ -25,6 +25,7 @@
 - `jwtLogin` checks standard login tokens.
 - The CLI generates and checks PostgreSQL tracking.
 - A change sends only the changed rows when that is at least 30% smaller. Older clients still receive full results.
+- `livePages` and `createLivePagesHook` load live lists page by page.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

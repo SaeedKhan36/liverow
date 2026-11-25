@@ -489,3 +489,4 @@ export function createClient<A extends Shape = Shape>(
 // Keep viewers from asking again at the same moment.
 const spread = () => 0.75 + Math.random() * 0.5;
 const loading: View = { status: "loading" };
+export { livePages, type Pages, type PageOptions } from "./pages";

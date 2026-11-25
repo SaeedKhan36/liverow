@@ -130,6 +130,10 @@ test.each(["d1", "postgres"])(
       const granted = new Set<string>(),
         revoked = new Map<string, number>();
       const leaks: string[] = [];
+      const own = new Set<string>();
+      const saving = new Set<Promise<unknown>>();
+      let kept = 0,
+        undone = 0;
       const viewers = users.flatMap((user) => {
         const client = createClient({
           base,
@@ -138,12 +142,15 @@ test.each(["d1", "postgres"])(
         return teams.map((team) => {
           const key = team + user,
             get = () => client.get("team", { team });
-          const viewer = { key, team, get };
+          const viewer = { key, team, get, client };
           stops.push(
             client.watch("team", { team }, () => {
               const newest = Math.max(
                 0,
-                ...((get().data ?? []) as { seq: number }[]).map((r) => r.seq),
+                ...((get().data ?? []) as { seq: number }[])
+                  .map((r) => r.seq)
+                  // What this viewer typed itself is not someone else's data.
+                  .filter((seq) => !own.has(key + seq)),
               );
               // Anything written after the revocation must never arrive before access returns.
               if (!granted.has(key) && newest > (revoked.get(key) ?? 0))
@@ -180,6 +187,34 @@ test.each(["d1", "postgres"])(
             change(
               `INSERT INTO tasks VALUES(${Math.floor(random() * 20)},'${pick(teams)}',${++seq}) ON CONFLICT(id) DO UPDATE SET team=excluded.team,seq=excluded.seq`,
             ),
+        ],
+        // Shown at once, then kept or undone. Not awaited, so many overlap with every other failure.
+        guess: [
+          15,
+          async () => {
+            const { client, team, key } = pick(viewers);
+            const row = { id: 100 + Math.floor(random() * 8), seq: ++seq };
+            own.add(key + row.seq);
+            saving.add(
+              client
+                .mutate(
+                  "put",
+                  { ...row, team },
+                  {
+                    optimistic: (show) =>
+                      show("team", { team }, (rows) =>
+                        [...rows.filter((r: any) => r.id !== row.id), row].sort(
+                          (a: any, b: any) => a.id - b.id,
+                        ),
+                      ),
+                  },
+                )
+                .then(
+                  () => kept++,
+                  () => undone++,
+                ),
+            );
+          },
         ],
         remove: [
           8,
@@ -256,6 +291,8 @@ test.each(["d1", "postgres"])(
       };
       const total = Object.values(actions).reduce((n, [w]) => n + w, 0);
       const settle = async () => {
+        await Promise.all(saving);
+        saving.clear();
         let problem = "";
         for (let i = 0; i < 300; i++) {
           if (i % 20 === 0) await sweep();
@@ -310,7 +347,9 @@ test.each(["d1", "postgres"])(
         expect(leaks).toEqual([]);
         rounds++;
       }
-      console.log(JSON.stringify({ seed, dialect, rounds, ...counts }));
+      console.log(
+        JSON.stringify({ seed, dialect, rounds, kept, undone, ...counts }),
+      );
     } finally {
       offline = false;
       for (const stop of stops) stop();

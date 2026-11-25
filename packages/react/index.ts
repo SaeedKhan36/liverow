@@ -1,6 +1,6 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { stable, type Shape } from "@liverow/core";
-import type { Client } from "@liverow/client";
+import { livePages, type Client, type PageOptions } from "@liverow/client";
 export function createLiveQueryHook<A extends Shape = Shape>(
   client: Client<A>,
 ) {
@@ -18,5 +18,20 @@ export function createLiveQueryHook<A extends Shape = Shape>(
       () => client.get(name, args),
       () => client.get(name, args),
     );
+  };
+}
+
+// Pages of one query, all live. Pass the same size, first and next meaning on every render.
+export function createLivePagesHook<A extends Shape = Shape>(
+  client: Client<A>,
+) {
+  return function useLivePages<N extends keyof A["queries"] & string>(
+    name: N,
+    options: PageOptions<A, N>,
+  ) {
+    const key = stable([options.size, options.first]);
+    const pages = useMemo(() => livePages(client, name, options), [name, key]);
+    const view = useSyncExternalStore(pages.watch, pages.get, pages.get);
+    return { ...view, loadMore: pages.more };
   };
 }

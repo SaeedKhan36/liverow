@@ -41,7 +41,7 @@ Done: the CLI runs on plain Node.js and npm.
 
 1. Newcomer trial of the guide, then fix every place they stopped. Do this early, because it can change the API.
 2. Done: typed query and mutation names shared between server and client.
-3. Done: optimistic updates. Next: pagination helpers.
+3. Done: optimistic updates and live pages.
 4. A small page showing topics, viewers and pending changes for debugging.
 5. Ready-made login examples for two common providers.
 

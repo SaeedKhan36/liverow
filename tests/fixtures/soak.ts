@@ -51,6 +51,30 @@ const app: App<SoakEnv> = {
     }),
   },
   mutations: {
+    // Allowed only for members, so a viewer's save can be refused while it is already on screen.
+    put: mutation({
+      args: {
+        parse: (v) => v as { id: number; team: string; seq: number },
+      },
+      build: ({ id, team, seq }, user) => ({
+        guards: [
+          [
+            `SELECT EXISTS(SELECT 1 FROM members WHERE team=${p(1)} AND principal=${p(2)})`,
+            team,
+            user.id,
+          ],
+        ],
+        writes: [
+          [
+            `INSERT INTO tasks VALUES(${p(1)},${p(2)},${p(3)}) ON CONFLICT(id) DO UPDATE SET team=excluded.team,seq=excluded.seq`,
+            id,
+            team,
+            seq,
+          ],
+        ],
+        result: { id },
+      }),
+    }),
     sql: mutation({
       args: { parse: (v) => v as { statement: string } },
       build: ({ statement }) => ({
