@@ -1,11 +1,26 @@
 import { protocol, stable, type Shape, type Snapshot } from "@liverow/core";
 type Status = "loading" | "live" | "reconnecting" | "denied" | "error";
 export type View<R = unknown> = { status: Status; data?: R[] };
+export type MutateOptions<A extends Shape = Shape> = {
+  // Reuse an ID to repeat the same save safely. Generated when left out.
+  id?: string;
+  // Shows the change now. It is undone if the save fails, and replaced by the server's result when
+  // that arrives. The function receives the latest rows and must not change them in place.
+  optimistic?: (
+    show: <N extends keyof A["queries"] & string>(
+      name: N,
+      args: A["queries"][N]["args"],
+      change: (rows: A["queries"][N]["row"][]) => A["queries"][N]["row"][],
+    ) => void,
+  ) => void;
+  // How long to repeat a save whose outcome is unknown. Defaults to 30 seconds with optimistic, else 0.
+  retryFor?: number;
+};
 export type Client<A extends Shape = Shape> = {
   mutate<N extends keyof A["mutations"] & string>(
     name: N,
     args: A["mutations"][N]["args"],
-    mutationId?: string,
+    options?: string | MutateOptions<A>,
   ): Promise<A["mutations"][N]["result"]>;
   watch<N extends keyof A["queries"] & string>(
     name: N,
@@ -29,6 +44,12 @@ type Entry = {
   expiry?: ReturnType<typeof setTimeout>;
   pollId?: number;
   timer?: ReturnType<typeof setTimeout>;
+  overlays: Overlay[];
+};
+type Overlay = {
+  change: (rows: any[]) => any[];
+  // Set once saved. Removed by the first result that includes the save.
+  until?: { epoch?: string; version: number };
 };
 type Channel = {
   topic: string;
@@ -53,7 +74,7 @@ export function createClient<A extends Shape = Shape>(
     typeof options === "string" ? { base: options } : options;
   const entries = new Map<string, Entry>(),
     rooms = new Map<string, Channel>();
-  async function post<T>(path: string, body: unknown) {
+  async function request(path: string, body: unknown) {
     const res = await fetch(new URL("/sync/" + path, base), {
       method: "POST",
       credentials: "include",
@@ -62,7 +83,97 @@ export function createClient<A extends Shape = Shape>(
     });
     if (!res.ok)
       throw Object.assign(Error("HTTP " + res.status), { status: res.status });
-    return res.json() as Promise<T>;
+    return res;
+  }
+  const post = async <T>(path: string, body: unknown) =>
+    (await request(path, body)).json() as Promise<T>;
+  function render(e: Entry, status: Status) {
+    let data = e.snap?.data;
+    if (data)
+      for (const { change } of e.overlays)
+        try {
+          data = change(data);
+        } catch (error) {
+          console.error(error);
+        }
+    e.view = { status, data };
+    for (const fn of e.listeners) fn();
+  }
+  function remove(e: Entry, overlay: Overlay) {
+    const rest = e.overlays.filter((o) => o !== overlay);
+    if (rest.length === e.overlays.length) return;
+    e.overlays = rest;
+    render(e, e.view.status);
+  }
+  async function mutate(
+    name: string,
+    args: unknown,
+    options: string | MutateOptions<any> = {},
+  ) {
+    const {
+      id = crypto.randomUUID(),
+      optimistic,
+      retryFor = optimistic ? 30000 : 0,
+    } = typeof options === "string" ? { id: options } : options;
+    const shown: [Entry, Overlay][] = [];
+    optimistic?.((query: string, queryArgs: unknown, change) => {
+      const e = entries.get(stable([query, queryArgs]));
+      if (!e) return;
+      const overlay: Overlay = { change };
+      e.overlays = [...e.overlays, overlay];
+      shown.push([e, overlay]);
+      render(e, e.view.status);
+    });
+    const topics = [...new Set(shown.flatMap(([e]) => e.room?.topic ?? []))];
+    const body = {
+      name,
+      args,
+      mutationId: id,
+      ...(topics.length && { topics }),
+    };
+    const deadline = Date.now() + retryFor;
+    for (let attempt = 0; ; attempt++) {
+      let res: Response;
+      let result: any;
+      try {
+        res = await request("mutate", body);
+        result = await res.json();
+      } catch (error) {
+        const status = (error as { status?: number }).status ?? 0;
+        // Refused for good, or out of time. Otherwise the save may have happened, so ask again.
+        const wait = Math.min(5000, 500 * 2 ** attempt) * spread();
+        if (
+          (status >= 400 && status < 500 && status !== 429) ||
+          Date.now() + wait >= deadline
+        ) {
+          for (const [e, overlay] of shown) remove(e, overlay);
+          throw error;
+        }
+        await new Promise((r) => setTimeout(r, wait));
+        continue;
+      }
+      let versions: Record<string, number> = {};
+      try {
+        versions = JSON.parse(
+          decodeURIComponent(res.headers.get("Sync-Versions") ?? "{}"),
+        );
+      } catch {}
+      for (const [e, overlay] of shown) {
+        const version = e.room && versions[e.room.topic];
+        if (version === undefined) {
+          // An older server or a repeated save. Ask for a fresh result and settle on it.
+          overlay.until = {
+            epoch: e.snap?.epoch,
+            version: e.snap?.version ?? 0,
+          };
+          if (e.room) send(e.room, e);
+        } else if (e.snap && e.snap.version >= version) remove(e, overlay);
+        else overlay.until = { epoch: e.snap?.epoch, version };
+        // Never keep showing a guess that no result confirms.
+        setTimeout(() => remove(e, overlay), 10000);
+      }
+      return result;
+    }
   }
   function update(e: Entry, status: Status, snap?: Snapshot) {
     if (status === "denied" || status === "error") {
@@ -72,6 +183,11 @@ export function createClient<A extends Shape = Shape>(
     if (snap) {
       if (e.snap?.epoch === snap.epoch && e.snap.version > snap.version) return;
       e.snap = snap;
+      e.overlays = e.overlays.filter(
+        ({ until }) =>
+          !until ||
+          (until.epoch === snap.epoch && snap.version < until.version),
+      );
       clearTimeout(e.expiry);
       if (snap.expires !== undefined) {
         if (snap.expires <= Date.now()) {
@@ -87,8 +203,7 @@ export function createClient<A extends Shape = Shape>(
         );
       }
     }
-    e.view = { status, data: e.snap?.data };
-    for (const fn of e.listeners) fn();
+    render(e, status);
   }
   function send(c: Channel, e: Entry) {
     if (c.socket?.readyState === 1)
@@ -297,8 +412,7 @@ export function createClient<A extends Shape = Shape>(
     }
   }
   return {
-    mutate: (name, args, mutationId = crypto.randomUUID()) =>
-      post("mutate", { name, args, mutationId }),
+    mutate,
     watch(name, args, listener) {
       const key = stable([name, args]);
       let e = entries.get(key);
@@ -310,6 +424,7 @@ export function createClient<A extends Shape = Shape>(
           id: crypto.randomUUID(),
           listeners: new Set(),
           view: { status: "loading" },
+          overlays: [],
         };
         entries.set(key, e);
         void attach(e);

@@ -52,6 +52,17 @@ function Inventory() {
 
 Protocol version 1 carries full results. Cached versions apply within an epoch, query revision and audience. Access denial clears the result. A denied view stays `denied` and asks again about every 30 seconds, so it recovers without a reload when access is granted. The client sends a `ping` every 20 seconds and replaces a connection that does not answer by the next one. The runtime answers without waking a hibernating room. Session and membership deadlines also expire cached data while disconnected.
 
+### Instant updates
+
+```ts
+await client.mutate("addTask", { title }, {
+  optimistic: (show) =>
+    show("tasks", {}, (rows) => [...rows, { id: -1, title }]),
+});
+```
+
+The change appears at once. It is undone if the save is refused, and replaced by the first result that includes the save. While the outcome is unclear, the client repeats the save with the same ID for up to 30 seconds (`retryFor`), so it is never saved twice. It affects only queries on screen, never shows without access, and is not kept after the page closes.
+
 ## Upgrade rules
 
 LiveRow uses the `@liverow` package names and the MIT license. Install every `@liverow` package at the same version. Read [the changelog](../CHANGELOG.md), upgrade them together, run `liverow generate`, commit the new migration, then follow the deploy steps in [operations](operations.md). `bun run test:upgrade` proves this path from the first release: both client releases work with both server releases, before and after the migration. Keep published query names stable while older clients are connected. Change a query’s revision when its code changes and append migrations for trigger changes. Protocol 1 is the initial protocol. When introducing protocol 2, keep protocol 1 on the server throughout the client rollout, run both generations against the same database, and retire the older protocol in a documented breaking release.

@@ -5,7 +5,7 @@ import type { Client } from "@liverow/client";
 import { client as shared, el, value, action } from "../shared/browser";
 import type { ShopApi } from "./worker";
 
-const client = shared as Client<ShopApi>;
+const client = shared as unknown as Client<ShopApi>;
 
 const useLiveQuery = createLiveQueryHook(client);
 function Stock() {

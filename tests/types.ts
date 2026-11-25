@@ -45,6 +45,22 @@ export async function typed() {
   client.get("tasks", { team: "A" }).data?.[0].name;
   // @ts-expect-error unknown query in React
   useLiveQuery("nope", {});
+  await client.mutate(
+    "add",
+    { title: "x" },
+    {
+      optimistic: (show) => {
+        show("tasks", { team: "A" }, (rows) => [
+          ...rows,
+          { id: 0, title: "x" },
+        ]);
+        // @ts-expect-error wrong row
+        show("tasks", { team: "A" }, (rows) => [...rows, { id: "0" }]);
+        // @ts-expect-error unknown query
+        show("nope", {}, (rows) => rows);
+      },
+    },
+  );
   // Without a type the client stays open.
   createClient().watch("anything", { x: 1 }, () => {});
   return [title, id, rows];

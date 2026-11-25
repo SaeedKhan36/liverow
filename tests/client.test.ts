@@ -137,3 +137,146 @@ test("shares a subscription and rejects older versions and obsolete socket messa
   stop2();
   await vi.advanceTimersByTimeAsync(500);
 });
+
+// A live view of one query plus control over how the next saves answer.
+async function optimistic() {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  const saves: { body: any; answer: (r: Response | Error) => void }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: URL, init: RequestInit) =>
+      String(url).endsWith("mutate")
+        ? new Promise((resolve, reject) =>
+            saves.push({
+              body: JSON.parse(String(init.body)),
+              answer: (r) => (r instanceof Error ? reject(r) : resolve(r)),
+            }),
+          )
+        : Promise.resolve(Response.json({ topic: "x", ticket: "t" })),
+    ),
+  );
+  const client = createClient("http://localhost");
+  const history: unknown[] = [];
+  const stop = client.watch("q", {}, () =>
+    history.push(client.get("q", {}).data),
+  );
+  await vi.advanceTimersByTimeAsync(0);
+  const [socket] = Socket.all;
+  socket.onopen?.();
+  socket.push({ version: 1, epoch: "a", data: [1] });
+  history.length = 0;
+  const add = (n: number) => {
+    const work = client.mutate(
+      "add",
+      { n },
+      { optimistic: (show) => show("q", {}, (rows) => [...rows, n]) },
+    );
+    work.catch(() => {});
+    return work;
+  };
+  const saved = (version?: number) =>
+    Response.json(
+      { ok: true },
+      version
+        ? {
+            headers: {
+              "Sync-Versions": encodeURIComponent(
+                JSON.stringify({ x: version }),
+              ),
+            },
+          }
+        : {},
+    );
+  const data = () => client.get("q", {}).data;
+  const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+  return { socket, saves, history, add, saved, data, tick, stop, client };
+}
+test("shows a save at once and hands over to the server's result without flicker", async () => {
+  const t = await optimistic();
+  const work = t.add(2);
+  expect(t.data()).toEqual([1, 2]);
+  await t.tick();
+  expect(t.saves[0].body.topics).toEqual(["x"]);
+  t.saves[0].answer(t.saved(3));
+  expect(await work).toEqual({ ok: true });
+  // A result from before the save keeps the change on screen.
+  t.socket.push({ version: 2, epoch: "a", data: [0, 1] });
+  expect(t.data()).toEqual([0, 1, 2]);
+  t.socket.push({ version: 3, epoch: "a", data: [0, 1, 2] });
+  expect(t.data()).toEqual([0, 1, 2]);
+  expect(t.history.every((rows) => (rows as number[]).includes(2))).toBe(true);
+  // The result can also arrive before the reply.
+  const second = t.add(4);
+  t.socket.push({ version: 4, epoch: "a", data: [0, 1, 2, 4] });
+  await t.tick();
+  t.saves[1].answer(t.saved(4));
+  await second;
+  expect(t.data()).toEqual([0, 1, 2, 4]);
+  t.stop();
+});
+test("undoes a refused save and keeps the others", async () => {
+  const t = await optimistic();
+  const refused = t.add(2),
+    kept = t.add(3);
+  expect(t.data()).toEqual([1, 2, 3]);
+  await t.tick();
+  t.saves[0].answer(Response.json({ error: "denied" }, { status: 403 }));
+  await expect(refused).rejects.toMatchObject({ status: 403 });
+  expect(t.data()).toEqual([1, 3]);
+  t.saves[1].answer(t.saved(2));
+  await kept;
+  t.socket.push({ version: 2, epoch: "a", data: [1, 3] });
+  expect(t.data()).toEqual([1, 3]);
+  t.stop();
+});
+test("repeats an unclear save with the same ID, then gives up and undoes it", async () => {
+  const t = await optimistic();
+  const work = t.add(2);
+  await t.tick();
+  t.saves[0].answer(Error("offline"));
+  await t.tick(1000);
+  t.saves[1].answer(Response.json({}, { status: 500 }));
+  await t.tick(2000);
+  expect(t.saves[2].body.mutationId).toBe(t.saves[0].body.mutationId);
+  expect(t.data()).toEqual([1, 2]);
+  // A repeat carries no version, so the client asks again and settles on that result.
+  const before = t.socket.sent.length;
+  t.saves[2].answer(t.saved());
+  await work;
+  expect(t.socket.sent.length).toBe(before + 1);
+  t.socket.push({ version: 2, epoch: "a", data: [1, 2] });
+  expect(t.data()).toEqual([1, 2]);
+  const lost = t.add(9);
+  for (let i = 3; i < 40; i++) {
+    await t.tick(1);
+    t.saves[i]?.answer(Error("offline"));
+    t.socket.onmessage?.({ data: "pong" });
+    await t.tick(6500);
+  }
+  await expect(lost).rejects.toThrow("offline");
+  expect(t.data()).toEqual([1, 2]);
+  t.stop();
+});
+test("never shows a guess without access, after a restore, or for good", async () => {
+  const t = await optimistic();
+  let work = t.add(2);
+  t.socket.push({ type: "denied" });
+  expect(t.data()).toBeUndefined();
+  t.socket.push({ version: 2, epoch: "a", data: [1] });
+  expect(t.data()).toEqual([1, 2]);
+  await t.tick();
+  t.saves[0].answer(t.saved(9));
+  await work;
+  // A restored database starts a new epoch with lower versions.
+  t.socket.push({ version: 1, epoch: "b", data: [5] });
+  expect(t.data()).toEqual([5]);
+  work = t.add(6);
+  await t.tick();
+  t.saves[1].answer(t.saved(99));
+  await work;
+  expect(t.data()).toEqual([5, 6]);
+  await t.tick(10001);
+  expect(t.data()).toEqual([5]);
+  t.stop();
+});

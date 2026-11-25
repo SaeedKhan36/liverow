@@ -369,6 +369,37 @@ for (const dialect of ["d1", "postgres"])
       30000 * slow,
     );
     test.skipIf(pg && external)(
+      "a save reports versions only for topics its caller named",
+      async () => {
+        const save = async (id: number, topics?: unknown) => {
+          const res = await runtime.dispatchFetch(
+            "http://localhost/sync/mutate",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: "add",
+                args: { id },
+                mutationId: "v" + id,
+                topics,
+              }),
+            },
+          );
+          expect(res.status).toBe(200);
+          return res.headers.get("Sync-Versions");
+        };
+        for (const topics of [undefined, "team:5A", ["team:43"], [{}], []])
+          expect(
+            await save(800 + Math.floor(Math.random() * 1e5), topics),
+          ).toBe(null);
+        const value = await save(799, ["team:43", "team:5A"]);
+        const clock = await store.clock("team:5A");
+        expect(JSON.parse(decodeURIComponent(value!))).toEqual({
+          "team:5A": clock!.version,
+        });
+      },
+    );
+    test.skipIf(pg && external)(
       "another allowed site can read and connect, and no other site can",
       async () => {
         await direct("INSERT INTO members VALUES(70,'C','reader')");

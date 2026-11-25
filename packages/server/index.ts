@@ -264,7 +264,14 @@ async function write(
       ),
     ),
   );
-  return saved.result;
+  // Which version of the caller's own topics includes this save. Topics it did not name stay private.
+  const named = Array.isArray(body.topics) ? body.topics.slice(0, 20) : [];
+  const versions = Object.fromEntries(
+    saved.changes
+      .filter((c) => named.includes(c.topic))
+      .map((c) => [c.topic, c.version]),
+  );
+  return { result: saved.result, versions };
 }
 // One reserved room remembers that a write may need checking. Topic names never contain NUL.
 async function sweeper(
@@ -479,9 +486,15 @@ export function engine<E extends Env>(app: App<E>) {
         )
           throw new Failure(403, "expired");
         let result: unknown;
-        if (path === "/sync/mutate")
-          result = await write(env, app, body, user, ctx);
-        else if (path === "/sync/read") {
+        if (path === "/sync/mutate") {
+          const saved = await write(env, app, body, user, ctx);
+          result = saved.result;
+          const value = encodeURIComponent(JSON.stringify(saved.versions));
+          if (Object.keys(saved.versions).length && value.length < 4096) {
+            headers.set("Sync-Versions", value);
+            headers.set("Access-Control-Expose-Headers", "Sync-Versions");
+          }
+        } else if (path === "/sync/read") {
           const [[snap]] = await readGroups(env, app, [
             { name: body.name, raw: body.args, users: [user] },
           ]);
