@@ -5,6 +5,7 @@ import {
   storeFor,
   queryInfo,
   readGroups,
+  partName,
   report,
   type App,
   type Env,
@@ -46,6 +47,9 @@ export function makeRoom<E extends Env>(
     private joining: Target[] = [];
     private joined?: Promise<void>;
     private draining?: Promise<void>;
+    private refreshing?: Promise<void>;
+    private known?: number[];
+    private registered = false;
     private tail: Promise<unknown> = Promise.resolve();
     constructor(ctx: DurableObjectState, env: E) {
       super(ctx, env);
@@ -70,7 +74,8 @@ export function makeRoom<E extends Env>(
               this.dirty = false;
               const clock = await db.clock(topic);
               if (clock && clock.version > clock.acked) {
-                await this.refresh();
+                // Handled means every part finished. A failure leaves the topic for the minute check.
+                await Promise.all([this.refresh(), this.forward(topic)]);
                 await db.acknowledge(topic, clock.epoch, clock.version);
               }
             }
@@ -79,6 +84,23 @@ export function makeRoom<E extends Env>(
           }
         });
         await this.draining;
+        return new Response(null, { status: 204 });
+      }
+      if (new URL(r.url).pathname === "/refresh") {
+        // From the main room. Calls arriving during a run share one more run.
+        await (this.refreshing ??= this.serial(async () => {
+          this.refreshing = undefined;
+          await this.refresh();
+        }));
+        return new Response(null, { status: 204 });
+      }
+      if (new URL(r.url).pathname === "/register") {
+        const { part } = await r.json<{ part: number }>();
+        const parts = await this.parts();
+        if (!parts.includes(part)) {
+          this.known = [...parts, part];
+          await this.ctx.storage.put("parts", this.known);
+        }
         return new Response(null, { status: 204 });
       }
       if (new URL(r.url).pathname === "/sweep") {
@@ -97,7 +119,12 @@ export function makeRoom<E extends Env>(
       }
       if (this.ctx.getWebSockets().length >= 1200)
         return new Response("busy", { status: 429 });
-      const { user, topic } = JSON.parse(r.headers.get("X-Session")!);
+      const { user, topic, part } = JSON.parse(r.headers.get("X-Session")!);
+      // Before accepting, so no change can be missed between the two.
+      if (part && !this.registered) {
+        await this.call(topic, "register", { part });
+        this.registered = true;
+      }
       const tag = await digest(user.id);
       if (
         app.socketsPerUser &&
@@ -121,6 +148,36 @@ export function makeRoom<E extends Env>(
           "Sec-WebSocket-Protocol": r.headers.get("Sec-WebSocket-Protocol")!,
         },
       });
+    }
+    private async parts() {
+      return (this.known ??=
+        (await this.ctx.storage.get<number[]>("parts")) ?? []);
+    }
+    private async call(room: string, path: string, body: object) {
+      const stub = this.env.ROOMS.get(this.env.ROOMS.idFromName(room));
+      // Cleared on reply. A timer left running would keep this room from hibernating.
+      let timer: ReturnType<typeof setTimeout>;
+      const late = new Promise<never>((_, fail) => {
+        timer = setTimeout(
+          () => fail(Error("Room " + path + " timed out")),
+          20000,
+        );
+      });
+      const res = await Promise.race([
+        stub.fetch("https://room/" + path, {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+        late,
+      ]).finally(() => clearTimeout(timer));
+      if (!res.ok) throw Error("Room " + path + " failed");
+    }
+    // Parts are remembered, so viewers stay served after the number is lowered.
+    private async forward(topic: string) {
+      const parts = await this.parts();
+      await Promise.all(
+        parts.map((part) => this.call(partName(topic, part), "refresh", {})),
+      );
     }
     private async arm(until: number) {
       const alarm = await this.ctx.storage.getAlarm();

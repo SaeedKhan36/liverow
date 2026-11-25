@@ -44,6 +44,9 @@ export type App<E extends Env = Env> = {
   store?: (env: E) => Store;
   // "always" queries the database every minute. "after-writes" skips the minute check while no
   // engine write has happened, so an idle database can sleep. Direct SQL edits then wait.
+  // How many rooms share a topic's viewers, up to 64. One room holds 1,200. Each change reads the
+  // topic's queries once per room. Raising or lowering it later is safe.
+  parts?: (topic: string, env: E) => number;
   // Most connections one user ID may hold in a room. Leave unset if guests share an ID.
   socketsPerUser?: number;
   // Other sites allowed to call this Worker from a browser, for example "https://app.example.com".
@@ -287,6 +290,41 @@ export function report(event: string, error: unknown, detail: object = {}) {
     }),
   );
 }
+// Part 0 is the topic's main room. It forwards changes to the others. Topics never contain NUL.
+export const partName = (topic: string, part: number) =>
+  part ? topic + "\0" + part : topic;
+async function connect<E extends Env>(
+  env: E,
+  app: App<E>,
+  ticket: { topic: string; user: User },
+  token: string,
+) {
+  const parts = app.parts?.(ticket.topic, env) ?? 1;
+  if (!Number.isInteger(parts) || parts < 1 || parts > 64)
+    throw Error("parts must be a whole number from 1 to 64");
+  let first = Math.floor(Math.random() * parts);
+  if (app.socketsPerUser) {
+    // One user always lands in the same room, so the cap counts all their connections.
+    const bytes = await crypto.subtle.digest(
+      "SHA-256",
+      enc.encode(ticket.user.id),
+    );
+    first = new DataView(bytes).getUint32(0) % parts;
+  }
+  for (let i = 0; ; i++) {
+    const part = (first + i) % parts;
+    const res = await env.ROOMS.get(
+      env.ROOMS.idFromName(partName(ticket.topic, part)),
+    ).fetch("https://room/connect", {
+      headers: {
+        Upgrade: "websocket",
+        "Sec-WebSocket-Protocol": token,
+        "X-Session": JSON.stringify({ ...ticket, part }),
+      },
+    });
+    if (res.status !== 429 || app.socketsPerUser || i + 1 >= parts) return res;
+  }
+}
 async function notify(env: Env, topic: string, version: number) {
   const res = await env.ROOMS.get(env.ROOMS.idFromName(topic)).fetch(
     "https://room/notify",
@@ -391,6 +429,7 @@ export function engine<E extends Env>(app: App<E>) {
             throw new Failure(403, "invalid_upgrade");
           const token = r.headers.get("Sec-WebSocket-Protocol") ?? "",
             [payload, sig, ...rest] = token.split(".");
+          let accepted: { topic: string; user: User };
           try {
             if (rest.length || !(await verified(env, payload, sig)))
               throw Error();
@@ -399,19 +438,11 @@ export function engine<E extends Env>(app: App<E>) {
             );
             if (ticket.until <= Date.now() || ticket.origin !== origin)
               throw Error();
-            return env.ROOMS.get(env.ROOMS.idFromName(ticket.topic)).fetch(
-              "https://room/connect",
-              {
-                headers: {
-                  Upgrade: "websocket",
-                  "Sec-WebSocket-Protocol": token,
-                  "X-Session": JSON.stringify(ticket),
-                },
-              },
-            );
+            accepted = ticket;
           } catch {
             throw new Failure(403, "invalid_ticket");
           }
+          return await connect(env, app, accepted, token);
         }
         if (
           r.method !== "POST" ||

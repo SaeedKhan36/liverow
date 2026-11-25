@@ -49,6 +49,8 @@ test.each(["d1", "postgres"])(
         dir,
         "--define",
         "USE_PG:" + pg,
+        "--define",
+        "CAP:0",
       ],
       { stdio: "pipe" },
     );
@@ -71,7 +73,10 @@ test.each(["d1", "postgres"])(
         d1Databases: ["DB"],
         hyperdrives: pg ? { HYPERDRIVE: postgres!.url } : {},
         durableObjects: { ROOMS: { className: "SyncRoom", useSQLite: true } },
-        bindings: { SYNC_SECRET: crypto.randomUUID() },
+        bindings: {
+          SYNC_SECRET: crypto.randomUUID(),
+          PARTS: String(1 + Math.floor(random() * 4)),
+        },
       });
     const mf = new Miniflare(options());
     const base = "http://127.0.0.1:" + port;
@@ -225,7 +230,10 @@ test.each(["d1", "postgres"])(
           () =>
             mf
               .unsafeEvictDurableObject("soak", "SyncRoom", {
-                name: "team:" + topicKey(pick(teams)),
+                name:
+                  "team:" +
+                  topicKey(pick(teams)) +
+                  pick(["", "\0" + 1, "\0" + 2]),
                 webSockets: "hibernate",
               })
               .catch(() => {}),

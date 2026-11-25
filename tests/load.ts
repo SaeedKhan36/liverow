@@ -26,12 +26,16 @@ async function until(check: () => boolean) {
     await pause(10);
   }
 }
-for (const [count, topics] of [
-  [100, 1],
-  [500, 1],
-  [1000, 1],
-  [1000, 50],
-]) {
+// Optional second argument: viewersxtopics pairs, for example 3000x1,3000x50.
+const sizes = process.argv[3]
+  ? process.argv[3].split(",").map((pair) => pair.split("x").map(Number))
+  : [
+      [100, 1],
+      [500, 1],
+      [1000, 1],
+      [1000, 50],
+    ];
+for (const [count, topics] of sizes) {
   const sockets: WebSocket[] = [],
     delays: number[] = [],
     errors: string[] = [];

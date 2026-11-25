@@ -14,8 +14,12 @@ import {
   publicAccess,
   type DemoEnv,
 } from "../shared/session";
+type ShopEnv = DemoEnv & { ORDER_PARTS?: string };
 const app = defineApp({
   rules,
+  // Splits a busy order across rooms. Set ORDER_PARTS when one needs over 1,200 viewers.
+  parts: (topic, env: ShopEnv) =>
+    topic.startsWith("order:") ? Number(env.ORDER_PARTS ?? 1) : 1,
   authenticate,
   queries: {
     inventory: liveQuery({

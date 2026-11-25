@@ -91,6 +91,8 @@ beforeAll(async () => {
       dir,
       "--define",
       "USE_PG:false",
+      "--define",
+      "CAP:8",
     ],
     { stdio: "pipe" },
   );

@@ -20,6 +20,7 @@
 - PostgreSQL saves and reads use far fewer round trips. Writes after a refused guard, or in a repeated save, never run.
 - Malformed socket messages are refused for good instead of asking the client to retry. `socketsPerUser` caps connections. Attack tests run with the suite.
 - `liverow restore` restores D1 and tells viewers in one step. `liverow status` shows stuck topics.
+- `parts` splits a busy topic across rooms, past 1,200 viewers.
 - Upgrades from the first release are tested with `bun run test:upgrade`.
 
 ## 0.1.0-alpha.0 (not published)

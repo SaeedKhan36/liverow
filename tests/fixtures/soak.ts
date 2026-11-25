@@ -10,11 +10,15 @@ import { topicKey } from "../../packages/core";
 import { neonStore } from "../../packages/neon";
 import rules from "./soak.rules";
 declare const USE_PG: boolean;
-type SoakEnv = Env & { HYPERDRIVE: Hyperdrive };
+declare const CAP: number;
+type SoakEnv = Env & { HYPERDRIVE: Hyperdrive; PARTS?: string };
 const p = (n: number) => (USE_PG ? "$" + n : "?");
 const app: App<SoakEnv> = {
   rules,
-  socketsPerUser: 8,
+  // Set by the attack tests. The random-failure test leaves it unset.
+  socketsPerUser: CAP || undefined,
+  // One busy topic and two ordinary ones.
+  parts: (topic, env) => (topic === "team:41" ? Number(env.PARTS ?? 3) : 1),
   store: USE_PG ? (env) => neonStore(env.HYPERDRIVE) : undefined,
   authenticate: async (r) => ({
     id: r.headers.get("Authorization")?.slice(7) || "guest",
