@@ -35,6 +35,10 @@ onFailure: (failure, env) =>
 
 Each event is sent at most once a minute from each running copy, with the number left out. An alert that fails changes nothing else. From your own `scheduled` handler, pass the context on: `api.scheduled(event, env, ctx)`.
 
+For email with no mail server, use a free [healthchecks.io](https://healthchecks.io) check (period 1 minute, grace 5 minutes). Ping its `/fail` address from `onFailure`, and its plain address after each successful `api.scheduled`. You are then emailed on a failure, and when the schedule stops. `liverow-realtest/app/alerts.ts` does this, waits ten quiet minutes before reporting healthy again, and also reports topics waiting over five minutes.
+
+A newly created Cron Trigger took about 8 minutes to run for the first time (measured 2026-11-26). Until then nothing repairs a lost notification, so wait 15 minutes after a first deploy before relying on the minute check. An unchanged redeploy kept the existing schedule.
+
 Also alert when the schedule has not run for five minutes. Error text can contain SQL, and topics can contain encoded IDs, so restrict who can read the logs. Investigate a stale view using the following queries.
 
 ```sql
