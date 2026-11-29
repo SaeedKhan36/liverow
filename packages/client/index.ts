@@ -73,6 +73,16 @@ export type ClientOptions = {
   // Sent with every request, for example a bearer token. Called each time so it can be refreshed.
   headers?: () => Record<string, string> | Promise<Record<string, string>>;
 };
+// crypto.randomUUID exists only on secure pages (HTTPS or localhost). A page opened as
+// http://192.168.x.x has getRandomValues but not randomUUID, so build a version 4 UUID from it.
+export function randomId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
 export function createClient<A extends Shape = Shape>(
   options: string | ClientOptions = {},
 ): Client<A> {
@@ -117,7 +127,7 @@ export function createClient<A extends Shape = Shape>(
     options: string | MutateOptions<any> = {},
   ) {
     const {
-      id = crypto.randomUUID(),
+      id = randomId(),
       optimistic,
       retryFor = optimistic ? 30000 : 0,
     } = typeof options === "string" ? { id: options } : options;
@@ -447,7 +457,7 @@ export function createClient<A extends Shape = Shape>(
           name,
           args,
           key,
-          id: crypto.randomUUID(),
+          id: randomId(),
           listeners: new Set(),
           view: { status: "loading" },
           overlays: [],
