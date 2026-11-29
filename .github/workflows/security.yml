@@ -1,0 +1,80 @@
+name: security
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install semgrep==1.187.0
+      - name: Scan TypeScript, Node.js and secrets
+        shell: bash
+        run: |
+          # Print only locations and rule IDs. A secret finding can contain source text.
+          semgrep scan --metrics=off --disable-version-check --strict --error --quiet --json \
+            --config p/typescript --config p/nodejs --config p/secrets . |
+            jq -r '(.results[] | "\(.path):\(.start.line) \(.check_id)"), (.errors[] | "Semgrep error: \(.type)")'
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan reachable Git history
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --output gitleaks.tgz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tgz' | sha256sum --check
+          tar -xzf gitleaks.tgz gitleaks
+          ./gitleaks git --redact=100 --log-opts=--all "$GITHUB_WORKSPACE"
+
+  npm-advisories:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun audit
+
+  codeql:
+    if: vars.CODEQL_LICENSED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          upload: never
+          upload-database: false
+          output: ${{ runner.temp }}/codeql-results
+      - name: Check local results
+        run: jq -se 'length > 0 and all(.[] | .runs[]; (.results | length) == 0)' "$RUNNER_TEMP"/codeql-results/*.sarif

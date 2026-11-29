@@ -510,6 +510,8 @@ export function engine<E extends Env>(app: App<E>) {
       const headers = new Headers({ "Cache-Control": "no-store" });
       if (app.origins?.length) headers.set("Vary", "Origin");
       if (other) {
+        // Exact match against app.origins above. Covered by the adapter cross-origin tests.
+        // nosemgrep: javascript.express.security.cors-misconfiguration.cors-misconfiguration
         headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Access-Control-Allow-Credentials", "true");
       }
