@@ -5,8 +5,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "shop",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_name": "liverow-shop-test",
+      "database_id": "9705e18c-d4c0-4c11-a28f-36840cf84dc7"
     }
   ],
   "durable_objects": {
