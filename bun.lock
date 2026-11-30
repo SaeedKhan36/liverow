@@ -70,7 +70,7 @@
       },
       "dependencies": {
         "@liverow/d1": "workspace:*",
-        "@liverow/neon": "workspace:*",
+        "@liverow/postgres": "workspace:*",
         "@types/pg": "^8.23.1",
         "esbuild": "^0.28.2",
         "jsonc-parser": "^3.3.1",
@@ -95,8 +95,8 @@
         "@liverow/core": "workspace:*",
       },
     },
-    "packages/neon": {
-      "name": "@liverow/neon",
+    "packages/postgres": {
+      "name": "@liverow/postgres",
       "version": "0.1.0-alpha.1",
       "dependencies": {
         "@liverow/core": "workspace:*",
@@ -286,7 +286,7 @@
 
     "@liverow/d1": ["@liverow/d1@workspace:packages/d1"],
 
-    "@liverow/neon": ["@liverow/neon@workspace:packages/neon"],
+    "@liverow/postgres": ["@liverow/postgres@workspace:packages/postgres"],
 
     "@liverow/react": ["@liverow/react@workspace:packages/react"],
 

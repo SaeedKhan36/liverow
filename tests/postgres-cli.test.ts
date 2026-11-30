@@ -123,7 +123,7 @@ test("init --postgres makes an app that reads live data from PostgreSQL", async 
     await db.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
     inside("init", "--postgres", "--yes");
     mkdirSync(join(app, "node_modules/@liverow"), { recursive: true });
-    for (const pkg of ["d1", "server", "neon", "client"])
+    for (const pkg of ["d1", "server", "postgres", "client"])
       symlinkSync(
         resolve("packages", pkg),
         join(app, "node_modules/@liverow", pkg),

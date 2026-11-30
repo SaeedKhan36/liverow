@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { connect, createServer, type Socket } from "node:net";
 import { d1Store, metadata, triggers } from "../packages/d1";
-import { neonStore, postgresMigration } from "../packages/neon";
+import { postgresStore, postgresMigration } from "../packages/postgres";
 import type { Store, Sql, Commit } from "../packages/core";
 const previous = crypto.randomUUID();
 // Point this at a file holding a PostgreSQL URL to run the store tests on that server, inside a
@@ -107,7 +107,7 @@ for (const dialect of ["d1", "postgres"])
         for (const sql of tables) await direct(sql);
         await direct(postgresMigration(rules));
         if (!external) runtime = worker(url);
-        store = neonStore({ connectionString: url });
+        store = postgresStore({ connectionString: url });
       } else {
         const mf = (runtime = worker());
         stop = () => mf.dispose();
@@ -672,7 +672,7 @@ for (const dialect of ["d1", "postgres"])
         try {
           const via = new URL(address);
           via.port = String((proxy.address() as { port: number }).port);
-          const save = neonStore({ connectionString: via.href }).commit(
+          const save = postgresStore({ connectionString: via.href }).commit(
             commit("half-open", [
               ["INSERT INTO tasks VALUES(970,'Y','Half open')"],
             ]),

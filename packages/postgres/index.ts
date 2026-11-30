@@ -69,7 +69,7 @@ function rows(outcome: Outcome) {
   if (outcome.status === "rejected") throw outcome.reason;
   return outcome.value.rows as Record<string, unknown>[];
 }
-export function neonStore(binding: { connectionString: string }): Store {
+export function postgresStore(binding: { connectionString: string }): Store {
   async function connected<T>(run: (c: Client) => Promise<T>) {
     const c = new Client({
       connectionString: binding.connectionString,

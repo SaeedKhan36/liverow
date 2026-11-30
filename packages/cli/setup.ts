@@ -112,7 +112,7 @@ export async function init(yes: boolean, postgres = false) {
           dependencies: {
             "@liverow/client": version,
             "@liverow/d1": version,
-            ...(postgres && { "@liverow/neon": version }),
+            ...(postgres && { "@liverow/postgres": version }),
             "@liverow/server": version,
           },
           devDependencies: {

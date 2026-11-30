@@ -16,7 +16,7 @@ process.on("uncaughtException", (error: Error) => {
 });
 const [command, ...args] = process.argv.slice(2);
 if (!command || ["help", "--help", "-h"].includes(command)) {
-  console.log(`liverow init       create an app, or add files to one (--postgres for Neon)
+  console.log(`liverow init       create an app, or add files to one (--postgres for PostgreSQL)
 liverow generate   write tracking migrations from sync.config.ts
 liverow check      compare rules, migrations and the database (--remote reads the deployed one)
 liverow dev        run locally and watch for changes

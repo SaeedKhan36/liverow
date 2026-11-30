@@ -45,7 +45,7 @@ try {
     app = join(work, "app");
   mkdirSync(boot);
   mkdirSync(app);
-  const local = ["core", "d1", "neon", "cli"].map(
+  const local = ["core", "d1", "postgres", "cli"].map(
     (n) => tarballs["@liverow/" + n],
   );
   writeFileSync(join(boot, "package.json"), '{"private":true}');

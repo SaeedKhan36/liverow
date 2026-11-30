@@ -1,11 +1,11 @@
 import { defineApp, engine, makeRoom, liveQuery, mutation } from "@liverow/server";
 import type { Api, Env } from "@liverow/server";
-import { neonStore } from "@liverow/neon";
+import { postgresStore } from "@liverow/postgres";
 import rules from "./sync.config";
 
 type BoardEnv = Env & { HYPERDRIVE: Hyperdrive };
 const app = defineApp({
-  store: (env: BoardEnv) => neonStore(env.HYPERDRIVE),
+  store: (env: BoardEnv) => postgresStore(env.HYPERDRIVE),
   // Lets the database sleep once saves stop. Use "always" to also catch direct SQL edits while idle.
   sweep: "after-writes",
   rules,

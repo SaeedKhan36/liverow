@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "pg";
-import { postgresMigration } from "../packages/neon";
+import { postgresMigration } from "../packages/postgres";
 import { localDatabase } from "./postgres";
 import { metadata, triggers } from "../packages/d1";
 import { topicKey } from "../packages/core";

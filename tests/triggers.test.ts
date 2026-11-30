@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { Client } from "pg";
 import { ident, metadata, triggers, type Rules } from "../packages/d1";
-import { postgresMigration } from "../packages/neon";
+import { postgresMigration } from "../packages/postgres";
 import { topicKey } from "../packages/core";
 import { localDatabase } from "./postgres";
 

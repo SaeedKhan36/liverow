@@ -6,7 +6,7 @@
   },
   "dependencies": {
     "@liverow/d1": "workspace:*",
-    "@liverow/neon": "workspace:*",
+    "@liverow/postgres": "workspace:*",
     "@types/pg": "^8.23.1",
     "esbuild": "^0.28.2",
     "jsonc-parser": "^3.3.1",

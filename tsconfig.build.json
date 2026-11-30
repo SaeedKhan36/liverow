@@ -13,7 +13,7 @@
     "packages/server",
     "packages/client",
     "packages/react",
-    "packages/neon",
+    "packages/postgres",
     "packages/cli"
   ]
 }

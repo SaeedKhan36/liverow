@@ -2,7 +2,7 @@
 import { expect, test } from "vitest";
 import { Client } from "pg";
 import { readFileSync } from "node:fs";
-import { neonStore, postgresMigration } from "../packages/neon";
+import { postgresStore, postgresMigration } from "../packages/postgres";
 import { localDatabase } from "./postgres";
 const rules = {
   tasks: { key: "id", topics: ["team:{team}"] },
@@ -21,7 +21,7 @@ test("a PostgreSQL database from the first release keeps working through the upg
     );
     await c.query("INSERT INTO tasks VALUES(1,'A','Old')");
     const before = (await c.query("SELECT epoch FROM _sync_meta")).rows;
-    const store = neonStore({ connectionString: url });
+    const store = postgresStore({ connectionString: url });
     const save = (id: string, sql: string) =>
       store.commit({
         id,

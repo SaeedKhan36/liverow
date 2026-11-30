@@ -49,7 +49,7 @@ jobs:
       - run: |
           mkdir app && cd app
           echo '{"name":"app","private":true,"type":"module"}' > package.json
-          npm install ../packed/liverow-{core,d1,neon,cli,client,server}-*.tgz wrangler@4.154.0
+          npm install ../packed/liverow-{core,d1,postgres,cli,client,server}-*.tgz wrangler@4.154.0
           npx liverow init --yes
           npx liverow generate
           npx wrangler d1 migrations apply DB --local

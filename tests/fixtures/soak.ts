@@ -8,7 +8,7 @@ import {
   type FailureEvent,
 } from "../../packages/server";
 import { topicKey } from "../../packages/core";
-import { neonStore } from "../../packages/neon";
+import { postgresStore } from "../../packages/postgres";
 import rules from "./soak.rules";
 declare const USE_PG: boolean;
 declare const CAP: number;
@@ -25,7 +25,7 @@ const app: App<SoakEnv> = {
   socketsPerUser: CAP || undefined,
   // One busy topic and two ordinary ones.
   parts: (topic, env) => (topic === "team:41" ? Number(env.PARTS ?? 3) : 1),
-  store: USE_PG ? (env) => neonStore(env.HYPERDRIVE) : undefined,
+  store: USE_PG ? (env) => postgresStore(env.HYPERDRIVE) : undefined,
   authenticate: async (r) => ({
     id: r.headers.get("Authorization")?.slice(7) || "guest",
     expires: Date.now() + 86400000,

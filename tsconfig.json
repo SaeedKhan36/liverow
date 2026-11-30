@@ -18,7 +18,7 @@
     "examples/*/worker.ts",
     "examples/*/browser.ts",
     "examples/chat/login.ts",
-    "packages/neon",
+    "packages/postgres",
     "tests/types.ts"
   ]
 }

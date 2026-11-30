@@ -7,7 +7,7 @@ import {
   type Env,
   type Sql,
 } from "../../packages/server";
-import { neonStore } from "../../packages/neon";
+import { postgresStore } from "../../packages/postgres";
 declare const USE_PG: boolean;
 type TeamEnv = Env & { HYPERDRIVE: Hyperdrive };
 const access = (_: unknown, users: string[]): Sql => [
@@ -17,7 +17,7 @@ const access = (_: unknown, users: string[]): Sql => [
   JSON.stringify(users),
 ];
 const app: App<TeamEnv> = {
-  store: USE_PG ? (env) => neonStore(env.HYPERDRIVE) : undefined,
+  store: USE_PG ? (env) => postgresStore(env.HYPERDRIVE) : undefined,
   rules: {
     members: { topics: ["team:{team}"] },
     tasks: { topics: ["team:{team}"] },
