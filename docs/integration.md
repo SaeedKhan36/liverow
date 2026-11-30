@@ -188,7 +188,7 @@ Any PostgreSQL 13+ server can supply the database. Configure Hyperdrive with a r
 | Amazon RDS | PostgreSQL instance endpoint with TLS |
 | Cloud SQL or self-hosted | Reachable PostgreSQL endpoint |
 
-Neon has passed live Worker tests. Supabase and RDS live validation is pending.
+Neon has passed live Worker tests. On Supabase PostgreSQL 17.12 via the session pooler, retry, revocation, rollback and direct-write recovery passed. The 20-writer test reached the session connection limit. Supabase through Hyperdrive and live RDS validation remain pending.
 
 ## Add to an existing app
 
