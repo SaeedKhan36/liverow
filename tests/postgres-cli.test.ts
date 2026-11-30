@@ -68,6 +68,17 @@ test("generates, checks and drops PostgreSQL tracking", async () => {
   expect(() => cli("check")).toThrow(/tasks is not tracked/);
   await apply("0001_sync.sql");
   cli("check");
+  const role = "check_" + crypto.randomUUID().replaceAll("-", "");
+  await db.query("CREATE ROLE " + role);
+  try {
+    const restricted = new URL(url);
+    restricted.searchParams.set("options", "-c role=" + role);
+    const checkRestricted = () => cli("check", { LIVEROW_DATABASE_URL: restricted.href });
+    expect(checkRestricted).toThrow(/needs TRIGGER on "tasks"/);
+    expect(checkRestricted).toThrow(/needs .*INSERT.* on "_sync_topic"/);
+  } finally {
+    await db.query("DROP ROLE " + role);
+  }
   await db.query(`INSERT INTO "Odd ""it's" VALUES(5)`);
   expect((await db.query("SELECT topic FROM _sync_topic")).rows).toEqual([
     { topic: "odd:35" },

@@ -84,6 +84,11 @@ export function postgresStore(binding: { connectionString: string }): Store {
     try {
       await c.connect();
       return await run(c);
+    } catch (error) {
+      if (error instanceof Error && (error as { code?: string }).code === "42883" &&
+          error.message.includes("pg_current_xact_id()"))
+        throw Error("LiveRow requires PostgreSQL 13 or newer with pg_current_xact_id()", { cause: error });
+      throw error;
     } finally {
       // The work is already settled. A lost close reply must not hold up its result.
       void c.end().catch(() => {});
@@ -132,7 +137,7 @@ export function postgresStore(binding: { connectionString: string }): Store {
   }
   return {
     clockStatement: (topic) => [
-      "SELECT epoch,COALESCE((SELECT version FROM _sync_topic WHERE topic=$1),0) version FROM _sync_meta",
+      "SELECT epoch,COALESCE((SELECT version FROM _sync_topic WHERE topic=$1),0) AS version FROM _sync_meta",
       topic,
     ],
     limited: ([sql, ...params], limit) => [
@@ -167,7 +172,7 @@ export function postgresStore(binding: { connectionString: string }): Store {
           ]),
           ...input.writes,
           [
-            "SELECT topic,max(version) version FROM _sync_log WHERE xact=pg_current_xact_id() GROUP BY topic",
+            "SELECT topic,max(version) AS version FROM _sync_log WHERE xact=pg_current_xact_id() GROUP BY topic",
           ],
         ],
         async (c, [inserted, ...results]) => {

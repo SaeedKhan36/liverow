@@ -52,6 +52,14 @@ export async function check(rules: Rules) {
   await c.connect();
   try {
     await c.query("BEGIN READ ONLY");
+    const { rows: [server] } = await c.query(
+      "SELECT current_setting('server_version_num')::int AS version, current_setting('server_version') AS display, current_user AS role",
+    );
+    if (server.version < 130000)
+      throw Error("LiveRow requires PostgreSQL 13 or newer. Server version " + server.display);
+    const capability = await c.query("SELECT to_regprocedure('pg_catalog.pg_current_xact_id()') IS NOT NULL AS supported");
+    if (!capability.rows[0].supported)
+      throw Error("LiveRow requires PostgreSQL with pg_current_xact_id()");
     const { rows } = await c.query(
       `SELECT t.relname AS table,p.proname AS name,p.prosrc AS body,g.tgenabled AS enabled
        FROM pg_trigger g JOIN pg_class t ON t.oid=g.tgrelid JOIN pg_proc p ON p.oid=g.tgfoid
@@ -73,8 +81,23 @@ export async function check(rules: Rules) {
     }
     for (const table of live.keys())
       problems.push(table + " is tracked but not in sync.config.ts");
+    const required: [string, string[]][] = [
+      ...Object.keys(rules).map((table): [string, string[]] => [table, ["TRIGGER"]]),
+      ["_sync_meta", ["SELECT", "UPDATE"]],
+      ["_sync_topic", ["SELECT", "INSERT", "UPDATE"]],
+      ["_sync_log", ["SELECT", "INSERT", "DELETE"]],
+      ["_sync_mutation", ["SELECT", "INSERT", "DELETE"]],
+    ];
+    for (const [table, privileges] of required) {
+      const result = await c.query(
+        "SELECT privilege FROM unnest($2::text[]) AS privilege WHERE has_table_privilege(to_regclass($1), privilege) IS NOT TRUE",
+        [ident(table), privileges],
+      );
+      if (result.rows.length)
+        problems.push(server.role + " needs " + result.rows.map(r => r.privilege).join(", ") + " on " + ident(table));
+    }
     if (problems.length)
-      throw Error("Installed triggers differ: " + problems.join(". "));
+      throw Error("PostgreSQL check failed: " + problems.join(". "));
   } finally {
     void c.end().catch(() => {});
   }
