@@ -1,6 +1,6 @@
 import EmbeddedPostgres from "embedded-postgres";
 import { Client } from "pg";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +15,7 @@ export async function temporaryDatabase(server: string) {
       await c.end();
     }
   };
-  const name = "liverow_test_" + Date.now();
+  const name = "liverow_test_" + crypto.randomUUID().replaceAll("-", "");
   await admin(`CREATE DATABASE ${name}`);
   const url = new URL(server);
   url.pathname = "/" + name;
@@ -25,6 +25,8 @@ export async function temporaryDatabase(server: string) {
   };
 }
 export async function localDatabase() {
+  const file = process.env.LIVEROW_POSTGRES_URL_FILE;
+  if (file) return temporaryDatabase(readFileSync(file, "utf8").trim());
   const dir = mkdtempSync(join(tmpdir(), "liverow-postgres-"));
   const sock = createServer();
   await new Promise<void>((r) => sock.listen(0, "127.0.0.1", r));
