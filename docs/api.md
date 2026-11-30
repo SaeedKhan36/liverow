@@ -14,7 +14,7 @@ Register queries and mutations by name on an `App`. Export `engine(app)` as the 
 - `liveQuery` takes an argument parser, topic function, template, declared tables, query revision, access SQL, named audience projections and an optional limit. Include tables consulted by access SQL in `reads`.
 - SQL statements are tuples containing SQL followed by bound values. Access SQL receives the validated args and distinct connected principal IDs. It returns at most one row per principal with columns `user`, `audience` and optional `expires` in Unix milliseconds. A missing row denies access. Put time-dependent membership expiry in this row so the room can arm its alarm.
 - Each audience builds a fixed statement or batch. A single statement returns rows. Multiple statements return one row array per statement. The default total row limit is 200 and the serialized data limit is 256 KiB. Add a deterministic order and cursor for pagination. Bump `revision` when query semantics or fields change.
-- `sweep` chooses when the minute check queries the database: `"always"` (default) or `"after-writes"`. See [operations](operations.md#postgresql--neon-adapter) for the trade-off.
+- `sweep` chooses when the minute check queries the database: `"always"` (default) or `"after-writes"`. See [operations](operations.md#postgresql-adapter) for the trade-off.
 - `parts(topic, env)` splits a topic's viewers across up to 64 rooms. One room holds 1,200. Each change reads the topic's queries once per room in use, so raise it only for topics that need it. A topic counts as handled only when every room finished, and the number can change at any time.
 - `socketsPerUser` caps one user ID's connections to a topic. With it set, a user's connections share a room.
 - `mutation` validates args and builds guards, writes and a JSON result. Generate IDs during the build. A guard is a single SQL scalar predicate such as `SELECT EXISTS(...)`. Session expiry, guards, writes and the mutation record share a transaction. Supply the same mutation ID when retrying the same operation. A reused ID with different inputs returns 409.
@@ -26,7 +26,7 @@ Register queries and mutations by name on an `App`. Export `engine(app)` as the 
 | Option | Default | Use |
 |---|---|---|
 | `rules`, `queries`, `mutations`, `authenticate` | required | See above |
-| `store` | D1 binding `DB` | `(env) => neonStore(env.HYPERDRIVE)` for PostgreSQL |
+| `store` | D1 binding `DB` | `(env) => postgresStore(env.HYPERDRIVE)` for PostgreSQL |
 | `origins` | none | Other sites allowed to call this Worker |
 | `parts` | 1 | Rooms that share a busy topic's viewers |
 | `socketsPerUser` | no limit | Connections one user ID may hold to a topic |

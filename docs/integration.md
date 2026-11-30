@@ -170,14 +170,25 @@ This uses Cloudflare's free plan unless your account is on a paid one. See [cost
 | A direct SQL edit does not show | Open the `/__scheduled` address locally, or wait a minute |
 | Anything else from the tool | Run it again with `LIVEROW_DEBUG=1` |
 
-## Use Neon or PostgreSQL instead
+## Use PostgreSQL instead
 
 `npx @liverow/cli init --postgres` makes the same board for PostgreSQL. Then:
 
 1. `npm install && npm run generate`, and apply both files in `migrations/` to your database.
 2. `npx wrangler hyperdrive create board --connection-string "<direct database URL>" --caching-disabled`, and put its ID in `wrangler.json`. The URL contains a password, so clear it from your shell history. For local work set `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` to a local database instead.
-3. Set `"placement": {"region": "<your database's region>"}`. It matters more than anything else for speed. See [operations](operations.md#postgresql--neon-adapter).
+3. Set `"placement": {"region": "<your database's region>"}`. It matters more than anything else for speed. See [operations](operations.md#postgresql-adapter).
 4. `npm run dev`, and `LIVEROW_DATABASE_URL=... npx liverow check` to compare the live database.
+
+Any PostgreSQL 13+ server can supply the database. Configure Hyperdrive with a reachable endpoint and disable query caching.
+
+| Provider | Connection endpoint |
+|---|---|
+| Neon | Direct endpoint |
+| Supabase | Direct endpoint or session pooler on port 5432 |
+| Amazon RDS | PostgreSQL instance endpoint with TLS |
+| Cloud SQL or self-hosted | Reachable PostgreSQL endpoint |
+
+Neon has passed live Worker tests. Supabase and RDS live validation is pending.
 
 ## Add to an existing app
 

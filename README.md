@@ -2,7 +2,7 @@
 
 # LiveRow
 
-When data changes in your database, every permitted screen shows it without a refresh. LiveRow runs in your own Cloudflare account, on Workers and Durable Objects, with D1 or PostgreSQL (Neon). You bring your tables, SQL, login and permissions.
+When data changes in your database, every permitted screen shows it without a refresh. LiveRow runs in your own Cloudflare account, on Workers and Durable Objects, with D1 or any PostgreSQL 13+ database reachable from Hyperdrive. You bring your tables, SQL, login and permissions.
 
 **Alpha.** Not on npm yet. No independent security review and no production customers yet.
 

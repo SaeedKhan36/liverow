@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+Rename the PostgreSQL adapter to `@liverow/postgres` and its factory to `postgresStore`. The CLI checks server version and database privileges.
+
 ## 0.1.0-alpha.1 (not published)
 
 - The minute check reads a small index instead of every topic. Run `liverow generate` to get the new migration. The previous server works with it, and this server works before it is applied.

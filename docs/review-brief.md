@@ -20,7 +20,7 @@ A sync engine on Cloudflare Workers, Durable Objects and D1. When a row changes,
 
 The repositories are private. The owner gives the reviewer read access to `liverow` and `liverow-realtest`.
 
-Out of scope: Cloudflare itself, the PostgreSQL adapter (`packages/neon`), and every other project in the Cloudflare account.
+Out of scope: Cloudflare itself, the PostgreSQL adapter (`packages/postgres`), and every other project in the Cloudflare account.
 
 ## Test deployment
 
