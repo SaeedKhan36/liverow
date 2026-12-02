@@ -195,22 +195,20 @@ export default {
   ) {
     await api.scheduled(event, e, ctx);
     const { results } = await e.DB.prepare(
-      "SELECT id FROM videos WHERE state!='published' AND created_at<unixepoch()-86400 LIMIT 50",
+      `UPDATE videos SET state='deleting' WHERE id IN (
+        SELECT id FROM videos WHERE state!='published' AND created_at<unixepoch()-86400 LIMIT 50
+      ) RETURNING id`,
     ).all<{ id: string }>();
-    for (const { id } of results) {
-      const claimed = await e.DB.prepare(
-        "UPDATE videos SET state='deleting' WHERE state!='published' AND id=?",
+    if (results.length) {
+      const ids = results.map(({ id }) => id);
+      await e.VIDEOS.delete(ids);
+      await e.DB.prepare(
+        `DELETE FROM lectures WHERE id IN (
+          SELECT id FROM videos WHERE id IN (SELECT value FROM json_each(?)) AND state='deleting'
+        )`,
       )
-        .bind(id)
+        .bind(JSON.stringify(ids))
         .run();
-      if (claimed.meta.changes) {
-        await e.VIDEOS.delete(id);
-        await e.DB.prepare(
-          "DELETE FROM lectures WHERE id=? AND EXISTS(SELECT 1 FROM videos WHERE id=? AND state='deleting')",
-        )
-          .bind(id, id)
-          .run();
-      }
     }
   },
 };

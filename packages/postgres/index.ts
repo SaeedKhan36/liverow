@@ -243,9 +243,10 @@ export function postgresStore(binding: { connectionString: string }): Store {
       }),
     pending: (after) =>
       connected(async (c) => {
+        const cursor = after === null ? "" : " AND topic>$1";
         const { rows } = await c.query(
-          "SELECT topic,version FROM _sync_topic WHERE version>acked AND ($1::text IS NULL OR topic>$1) ORDER BY topic LIMIT 32",
-          [after],
+          `SELECT topic,version FROM _sync_topic WHERE version>acked${cursor} ORDER BY topic LIMIT 32`,
+          after === null ? [] : [after],
         );
         return rows.map(
           (r) => ({ topic: r.topic, version: Number(r.version) }) as Change,

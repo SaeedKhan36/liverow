@@ -86,14 +86,12 @@ export function d1Store(binding: D1Database): Store {
         .run();
     },
     async pending(after) {
-      return (
-        await db
-          .prepare(
-            "SELECT topic,version FROM _sync_topic WHERE version>acked AND (? IS NULL OR topic>?) ORDER BY topic LIMIT 32",
-          )
-          .bind(after, after)
-          .all<{ topic: string; version: number }>()
-      ).results;
+      const cursor = after === null ? "" : " AND topic>?";
+      const query = db.prepare(
+        `SELECT topic,version FROM _sync_topic WHERE version>acked${cursor} ORDER BY topic LIMIT 32`,
+      );
+      const page = after === null ? query : query.bind(after);
+      return (await page.all<{ topic: string; version: number }>()).results;
     },
     async cleanup() {
       // Row IDs follow insertion order. Looking at the oldest row first keeps an idle sweep from scanning history.
