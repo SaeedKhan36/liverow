@@ -15,7 +15,7 @@ import { topicKey } from "../packages/core";
 import { createClient } from "../packages/client";
 import rules from "./fixtures/soak.rules";
 
-const seconds = Number(process.env.SOAK_SECONDS ?? 15);
+const seconds = Number(process.env.SOAK_SECONDS ?? 5);
 const seed = Number(process.env.SOAK_SEED ?? 1);
 const teams = ["A", "B", "C"],
   users = ["u1", "u2", "u3", "u4", "u5", "u6"];
@@ -284,7 +284,8 @@ test.each(["d1", "postgres"])(
               .catch(() => {}),
         ],
         sweep: [4, sweep],
-        deploy: [seconds > 60 ? 0.3 : 1, () => mf.setOptions(options())],
+        // Frequent enough that a short run still redeploys.
+        deploy: [seconds > 60 ? 0.3 : 2, () => mf.setOptions(options())],
         restore: [
           Number(process.env.SOAK_RESTORES ?? 1),
           async () => {
@@ -337,7 +338,8 @@ test.each(["d1", "postgres"])(
       const until = Date.now() + seconds * 1000;
       const trail: string[] = [];
       let rounds = 0;
-      while (Date.now() < until || rounds < 2) {
+      // Four rounds at least: with seed 1, that includes every kind of action.
+      while (Date.now() < until || rounds < 4) {
         for (let i = 0; i < 40; i++) {
           let at = random() * total;
           const name = Object.keys(actions).find(

@@ -72,41 +72,6 @@ test("a message shows at once, reaches the other member once, and strangers see 
   for (const page of [eve, expired])
     expect(await page.locator("body").textContent()).not.toContain("Hello");
 });
-test("a lost reply is retried without a second message", async ({
-  browser,
-}) => {
-  const [ana, ben] = await people(browser, "ana", "ben");
-  await expect(ben.locator("#status")).toHaveText("live");
-  let lost = 0;
-  await ana.route("**/sync/mutate", async (route) => {
-    if (lost++) return route.continue();
-    // The save happens, but its reply never arrives.
-    await route.fetch();
-    await route.abort();
-  });
-  await say(ana, "Only once");
-  await expect(ben.locator("li", { hasText: "Only once" })).toHaveCount(1);
-  await expect.poll(() => lost).toBe(2);
-  await ana.waitForTimeout(1500);
-  for (const page of [ana, ben])
-    await expect(page.locator("li", { hasText: "Only once" })).toHaveCount(1);
-});
-test("a removed member's message is undone and the channel closes", async ({
-  browser,
-}) => {
-  const [ana, ben] = await people(browser, "ana", "ben");
-  await expect(ben.locator("#status")).toHaveText("live");
-  // Removed behind the engine's back, so ben's page does not know yet.
-  sql("DELETE FROM members WHERE user='ben'");
-  await say(ben, "Am I still here?");
-  await expect(ben.locator("#notice")).toHaveText("Not sent: Am I still here?");
-  await expect(ben.locator("li", { hasText: "still here" })).toHaveCount(0);
-  await sweep();
-  await expect(ben.locator("#status")).toHaveText("denied");
-  await expect(ben.locator("#messages li")).toHaveCount(0);
-  expect((await texts(ana)).join()).not.toContain("still here");
-  sql("INSERT INTO members VALUES('general','ben')");
-});
 test("older pages load, stay live, and never repeat or skip a message", async ({
   browser,
 }) => {

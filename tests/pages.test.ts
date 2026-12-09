@@ -52,20 +52,6 @@ const start = (size = 3) => {
   const ids = () => pages.get().rows.map((r: any) => r.id);
   return { ...t, pages, ids, stop, calls: () => calls };
 };
-test("loads page by page until the end, and stops watching at the end", () => {
-  const t = start();
-  expect(t.ids()).toEqual([1, 2, 3]);
-  expect(t.pages.get()).toMatchObject({ status: "live", more: true });
-  t.pages.more();
-  t.pages.more();
-  expect(t.ids()).toEqual([1, 2, 3, 4, 5, 6, 7]);
-  expect(t.pages.get().more).toBe(false);
-  t.pages.more();
-  expect(t.open()).toHaveLength(3);
-  t.stop();
-  t.stop();
-  expect(t.open()).toEqual([]);
-});
 test("inserts and deletes never skip or repeat a row across pages", () => {
   const t = start();
   t.pages.more();

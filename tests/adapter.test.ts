@@ -313,64 +313,64 @@ for (const dialect of ["d1", "postgres"])
       },
       30000 * slow,
     );
-    test.skipIf(pg && external)(
-      "idle mode checks after writes, recovers, then leaves the database alone",
-      async () => {
-        const sweep = async () =>
-          (await runtime.getWorker()).scheduled({ cron: "* * * * *" });
-        const rooms = await runtime.getDurableObjectNamespace("ROOMS");
-        const state = (method: string, at?: number) =>
-          rooms
-            .get(rooms.idFromName("\0sweep"))
-            .fetch("http://room/sweep", {
-              method,
-              body: at === undefined ? undefined : JSON.stringify({ at }),
-            })
-            .then((r) => r.json() as Promise<{ at: number | null }>);
-        const pending = async () => (await store.pending(null)).length;
-        await direct("INSERT INTO tasks VALUES(900,'Q','Direct')");
-        const waiting = await pending();
-        expect(waiting).toBeGreaterThan(0);
-        await sweep();
-        expect(await pending()).toBe(waiting);
-        // A write whose notification was lost: armed, then found by the next check.
-        const old = Date.now() - 300000;
-        await state("POST", old);
-        await sweep();
-        expect(await pending()).toBe(0);
-        expect((await state("GET")).at).toBe(old);
-        await sweep();
-        expect((await state("GET")).at).toBe(null);
-        await direct("UPDATE tasks SET title='Again' WHERE id=900");
-        await sweep();
-        expect(await pending()).toBe(1);
-        const res = await runtime.dispatchFetch(
-          "http://localhost/sync/mutate",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: "add",
-              args: { id: 901 },
-              mutationId: "idle",
-            }),
-          },
-        );
-        expect(res.status).toBe(200);
-        const at = (await state("GET")).at!;
-        expect(at).toBeGreaterThan(old);
-        await sweep();
-        expect(await pending()).toBe(0);
-        // A finished check must not clear a newer write, and a recent write stays armed.
-        await state("DELETE", at - 1);
-        await sweep();
-        expect((await state("GET")).at).toBe(at);
-      },
-      30000 * slow,
-    );
-    test.skipIf(pg && external)(
-      "a save reports versions only for topics its caller named",
-      async () => {
+    // These check the Worker and its rooms, which are the same over either database.
+    if (!pg) {
+      test(
+        "idle mode checks after writes, recovers, then leaves the database alone",
+        async () => {
+          const sweep = async () =>
+            (await runtime.getWorker()).scheduled({ cron: "* * * * *" });
+          const rooms = await runtime.getDurableObjectNamespace("ROOMS");
+          const state = (method: string, at?: number) =>
+            rooms
+              .get(rooms.idFromName("\0sweep"))
+              .fetch("http://room/sweep", {
+                method,
+                body: at === undefined ? undefined : JSON.stringify({ at }),
+              })
+              .then((r) => r.json() as Promise<{ at: number | null }>);
+          const pending = async () => (await store.pending(null)).length;
+          await direct("INSERT INTO tasks VALUES(900,'Q','Direct')");
+          const waiting = await pending();
+          expect(waiting).toBeGreaterThan(0);
+          await sweep();
+          expect(await pending()).toBe(waiting);
+          // A write whose notification was lost: armed, then found by the next check.
+          const old = Date.now() - 300000;
+          await state("POST", old);
+          await sweep();
+          expect(await pending()).toBe(0);
+          expect((await state("GET")).at).toBe(old);
+          await sweep();
+          expect((await state("GET")).at).toBe(null);
+          await direct("UPDATE tasks SET title='Again' WHERE id=900");
+          await sweep();
+          expect(await pending()).toBe(1);
+          const res = await runtime.dispatchFetch(
+            "http://localhost/sync/mutate",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name: "add",
+                args: { id: 901 },
+                mutationId: "idle",
+              }),
+            },
+          );
+          expect(res.status).toBe(200);
+          const at = (await state("GET")).at!;
+          expect(at).toBeGreaterThan(old);
+          await sweep();
+          expect(await pending()).toBe(0);
+          // A finished check must not clear a newer write, and a recent write stays armed.
+          await state("DELETE", at - 1);
+          await sweep();
+          expect((await state("GET")).at).toBe(at);
+        },
+        30000 * slow,
+      );
+      test("a save reports versions only for topics its caller named", async () => {
         const save = async (id: number, topics?: unknown) => {
           const res = await runtime.dispatchFetch(
             "http://localhost/sync/mutate",
@@ -397,11 +397,8 @@ for (const dialect of ["d1", "postgres"])
         expect(JSON.parse(decodeURIComponent(value!))).toEqual({
           "team:5A": clock!.version,
         });
-      },
-    );
-    test.skipIf(pg && external)(
-      "another allowed site can read and connect, and no other site can",
-      async () => {
+      });
+      test("another allowed site can read and connect, and no other site can", async () => {
         await direct("INSERT INTO members VALUES(70,'C','reader')");
         const site = "https://app.example";
         const call = (origin: string, method = "POST") =>
@@ -441,11 +438,8 @@ for (const dialect of ["d1", "postgres"])
         expect(ok.status).toBe(101);
         ok.webSocket!.accept();
         ok.webSocket!.close();
-      },
-    );
-    test.skipIf(pg && external)(
-      "a ticket signed with the previous secret still connects during rotation",
-      async () => {
+      });
+      test("a ticket signed with the previous secret still connects during rotation", async () => {
         const ticket = async (secret: string) => {
           const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64url");
           const payload = b64(
@@ -485,129 +479,132 @@ for (const dialect of ["d1", "postgres"])
         ok.webSocket!.accept();
         ok.webSocket!.close();
         expect((await connect(crypto.randomUUID())).status).toBe(403);
-      },
-    );
-    test.skipIf(pg && external)(
-      "an unchanged result is confirmed without resending it, only to clients that ask",
-      async () => {
-        await direct("INSERT INTO tasks VALUES(500,'C','Same')");
-        await direct(
-          "DELETE FROM members WHERE team='C' AND principal='reader'",
-        );
-        await direct("INSERT INTO members VALUES(501,'C','reader')");
-        const origin = "http://localhost";
-        const rooms = await runtime.getDurableObjectNamespace("ROOMS");
-        const notify = () =>
-          rooms.get(rooms.idFromName("team:43")).fetch("http://room/notify", {
-            method: "POST",
-            body: JSON.stringify({ topic: "team:43" }),
-          });
-        const open = async (unchanged?: boolean) => {
-          const res = await runtime.dispatchFetch(origin + "/sync/ticket", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: "team", args: {} }),
-          });
-          const { ticket } = (await res.json()) as { ticket: string };
-          const ws = (
-            await runtime.dispatchFetch(origin + "/sync/socket", {
-              headers: {
-                Origin: origin,
-                Upgrade: "websocket",
-                "Sec-WebSocket-Protocol": ticket,
-              },
-            })
-          ).webSocket!;
-          const seen: any[] = [];
-          ws.accept();
-          ws.addEventListener("message", (e) =>
-            seen.push(JSON.parse(String(e.data))),
+      });
+      test(
+        "an unchanged result is confirmed without resending it, only to clients that ask",
+        async () => {
+          await direct("INSERT INTO tasks VALUES(500,'C','Same')");
+          await direct(
+            "DELETE FROM members WHERE team='C' AND principal='reader'",
           );
-          ws.send(
-            JSON.stringify({
-              v: 1,
-              subId: "s",
-              type: "subscribe",
-              query: "team",
-              args: {},
-              unchanged,
-              patch: unchanged,
-            }),
-          );
-          return {
-            ws,
-            next: () =>
-              vi
-                .waitFor(() => expect(seen.length).toBeGreaterThan(0))
-                .then(() => seen.shift()),
+          await direct("INSERT INTO members VALUES(501,'C','reader')");
+          const origin = "http://localhost";
+          const rooms = await runtime.getDurableObjectNamespace("ROOMS");
+          const notify = () =>
+            rooms.get(rooms.idFromName("team:43")).fetch("http://room/notify", {
+              method: "POST",
+              body: JSON.stringify({ topic: "team:43" }),
+            });
+          const open = async (unchanged?: boolean) => {
+            const res = await runtime.dispatchFetch(origin + "/sync/ticket", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name: "team", args: {} }),
+            });
+            const { ticket } = (await res.json()) as { ticket: string };
+            const ws = (
+              await runtime.dispatchFetch(origin + "/sync/socket", {
+                headers: {
+                  Origin: origin,
+                  Upgrade: "websocket",
+                  "Sec-WebSocket-Protocol": ticket,
+                },
+              })
+            ).webSocket!;
+            const seen: any[] = [];
+            ws.accept();
+            ws.addEventListener("message", (e) =>
+              seen.push(JSON.parse(String(e.data))),
+            );
+            ws.send(
+              JSON.stringify({
+                v: 1,
+                subId: "s",
+                type: "subscribe",
+                query: "team",
+                args: {},
+                unchanged,
+                patch: unchanged,
+              }),
+            );
+            return {
+              ws,
+              next: () =>
+                vi
+                  .waitFor(() => expect(seen.length).toBeGreaterThan(0))
+                  .then(() => seen.shift()),
+            };
           };
-        };
-        const old = await open(),
-          current = await open(true);
-        const first = await current.next();
-        expect(first.type).toBe("result");
-        expect((await old.next()).type).toBe("result");
-        // The topic changes, but this query's rows do not.
-        const unrelated = (id: number) =>
-          direct(`INSERT INTO members VALUES(${id},'C','other${id}')`);
-        await unrelated(502);
-        await notify();
-        const same = await current.next();
-        expect(same).toMatchObject({ type: "current", base: first.version });
-        expect(same.version).toBeGreaterThan(first.version);
-        expect(same.data).toBeUndefined();
-        expect(await old.next()).toMatchObject({
-          type: "result",
-          version: same.version,
-          data: first.data,
-        });
-        // Hibernation keeps what was sent.
-        await runtime.unsafeEvictDurableObject("teams", "SyncRoom", {
-          name: "team:43",
-          webSockets: "hibernate",
-        });
-        await unrelated(503);
-        await notify();
-        const later = await current.next();
-        expect(later).toMatchObject({ type: "current", base: same.version });
-        await direct("UPDATE tasks SET title='Different' WHERE id=500");
-        await notify();
-        const changed = await current.next();
-        expect(changed.type).toBe("result");
-        expect(JSON.stringify(changed.data)).toContain("Different");
-        await direct(
-          "INSERT INTO tasks VALUES " +
-            Array.from({ length: 30 }, (_, i) => `(${600 + i},'C','Row ${i}')`),
-        );
-        await notify();
-        expect((await current.next()).type).toBe("result");
-        while ((await old.next()).data.length < 30);
-        // One changed row among many is sent alone, and rebuilds the same list.
-        await direct("UPDATE tasks SET title='One' WHERE id=610");
-        await notify();
-        const full = await old.next(),
-          patch = await current.next();
-        expect(patch.type).toBe("patch");
-        expect(JSON.stringify(patch).length).toBeLessThan(
-          JSON.stringify(full).length / 2,
-        );
-        // A newcomer reads a change that was never announced, so the two viewers now differ.
-        await direct("UPDATE tasks SET title='Two' WHERE id=611");
-        const late = await open(true);
-        expect((await late.next()).type).toBe("result");
-        await direct("UPDATE tasks SET title='Three' WHERE id=612");
-        await notify();
-        expect(await late.next()).toMatchObject({ type: "patch" });
-        expect(await current.next()).toMatchObject({
-          type: "result",
-          data: (await old.next()).data,
-        });
-        late.ws.close();
-        old.ws.close();
-        current.ws.close();
-      },
-      30000 * slow,
-    );
+          const old = await open(),
+            current = await open(true);
+          const first = await current.next();
+          expect(first.type).toBe("result");
+          expect((await old.next()).type).toBe("result");
+          // The topic changes, but this query's rows do not.
+          const unrelated = (id: number) =>
+            direct(`INSERT INTO members VALUES(${id},'C','other${id}')`);
+          await unrelated(502);
+          await notify();
+          const same = await current.next();
+          expect(same).toMatchObject({ type: "current", base: first.version });
+          expect(same.version).toBeGreaterThan(first.version);
+          expect(same.data).toBeUndefined();
+          expect(await old.next()).toMatchObject({
+            type: "result",
+            version: same.version,
+            data: first.data,
+          });
+          // Hibernation keeps what was sent.
+          await runtime.unsafeEvictDurableObject("teams", "SyncRoom", {
+            name: "team:43",
+            webSockets: "hibernate",
+          });
+          await unrelated(503);
+          await notify();
+          const later = await current.next();
+          expect(later).toMatchObject({ type: "current", base: same.version });
+          await direct("UPDATE tasks SET title='Different' WHERE id=500");
+          await notify();
+          const changed = await current.next();
+          expect(changed.type).toBe("result");
+          expect(JSON.stringify(changed.data)).toContain("Different");
+          await direct(
+            "INSERT INTO tasks VALUES " +
+              Array.from(
+                { length: 30 },
+                (_, i) => `(${600 + i},'C','Row ${i}')`,
+              ),
+          );
+          await notify();
+          expect((await current.next()).type).toBe("result");
+          while ((await old.next()).data.length < 30);
+          // One changed row among many is sent alone, and rebuilds the same list.
+          await direct("UPDATE tasks SET title='One' WHERE id=610");
+          await notify();
+          const full = await old.next(),
+            patch = await current.next();
+          expect(patch.type).toBe("patch");
+          expect(JSON.stringify(patch).length).toBeLessThan(
+            JSON.stringify(full).length / 2,
+          );
+          // A newcomer reads a change that was never announced, so the two viewers now differ.
+          await direct("UPDATE tasks SET title='Two' WHERE id=611");
+          const late = await open(true);
+          expect((await late.next()).type).toBe("result");
+          await direct("UPDATE tasks SET title='Three' WHERE id=612");
+          await notify();
+          expect(await late.next()).toMatchObject({ type: "patch" });
+          expect(await current.next()).toMatchObject({
+            type: "result",
+            data: (await old.next()).data,
+          });
+          late.ws.close();
+          old.ws.close();
+          current.ws.close();
+        },
+        30000 * slow,
+      );
+    }
     test("a refused guard writes nothing at all", async () => {
       const before = (await store.clock(topic))?.version;
       const refusals = pg

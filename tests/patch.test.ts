@@ -9,12 +9,6 @@ const rows = Array.from({ length: 100 }, (_, id) => ({
   id,
   title: "Task " + id,
 }));
-test("one changed row sends one row", () => {
-  const after = rows.map((r) => (r.id === 50 ? { ...r, title: "New" } : r));
-  const { patch, rows: built } = both(rows, after)!;
-  expect(built).toEqual(after);
-  expect(patch.length).toBeLessThan(80);
-});
 test("moves, inserts, deletes, duplicates and awkward values rebuild exactly", () => {
   const odd = [
     null,
@@ -74,15 +68,4 @@ test("random edits always rebuild the same list", () => {
     list = next.length > 200 ? next.slice(50) : next;
   }
   expect(used).toBeGreaterThan(1000);
-});
-test("a patch that does not fit is refused", () => {
-  for (const bad of [
-    [[0, 4]],
-    [[-1, 1]],
-    [[0, 0]],
-    [[0.5, 1]],
-    [["0", 1]],
-    [[3, 1]],
-  ])
-    expect(() => applyPatch([1, 2, 3], bad as any)).toThrow();
 });

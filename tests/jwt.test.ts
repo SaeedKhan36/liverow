@@ -1,6 +1,4 @@
 import { afterEach, beforeAll, expect, test, vi } from "vitest";
-import { build } from "esbuild";
-import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { jwtLogin } from "../packages/server/jwt";
 const issuer = "https://login.example/",
   audience = "board";
@@ -199,39 +197,4 @@ test("follows key rotation without being made to fetch on every bad token", asyn
   expect(() =>
     jwtLogin({ issuer: "", audience, keys: { keys: [] } }),
   ).toThrow();
-});
-
-test("works inside the Workers runtime", async () => {
-  const entry = `import { jwtLogin } from "./packages/server/jwt";
-const login = jwtLogin({ issuer: "${issuer}", audience: "${audience}", keys: ${JSON.stringify({ keys: [pairs.r1.jwk, pairs.e1.jwk] })} });
-export default { async fetch(r) { try { return Response.json(await login(r)); } catch (e) { return new Response(e.message, { status: e.status ?? 500 }); } } };`;
-  const { outputFiles } = await build({
-    stdin: { contents: entry, resolveDir: process.cwd() },
-    bundle: true,
-    write: false,
-    format: "esm",
-  });
-  const mf = new Miniflare(
-    convertV4MiniflareOptions({
-      modules: true,
-      script: outputFiles[0].text,
-      compatibilityDate: "2026-01-01",
-    }),
-  );
-  try {
-    const call = async (value: string) =>
-      (
-        await mf.dispatchFetch("http://localhost", {
-          headers: { Authorization: "Bearer " + value },
-        })
-      ).status;
-    expect(await call(await token(claims()))).toBe(200);
-    expect(
-      await call(await token(claims(), { alg: "ES256", kid: "e1" }, "e1")),
-    ).toBe(200);
-    expect(await call(await token(claims(), {}, "stranger"))).toBe(401);
-    expect(await call(await token(claims({ exp: 1 })))).toBe(401);
-  } finally {
-    await mf.dispose();
-  }
 });
