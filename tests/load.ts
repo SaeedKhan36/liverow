@@ -1,21 +1,42 @@
 // Run with Bun against the shop example on a dedicated test database.
 const base = new URL(process.argv[2] ?? "http://127.0.0.1:8891");
+if (
+  base.username || base.password ||
+  (base.protocol !== "https:" &&
+    !(base.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)))
+)
+  throw Error("Use HTTPS for hosted rehearsals or HTTP on loopback");
+async function request(path: string, init: RequestInit) {
+  let response: Response;
+  try {
+    response = await fetch(new URL(path, base), {
+      ...init,
+      signal: init.signal ?? AbortSignal.timeout(30000),
+      redirect: "error",
+    });
+  } catch (error) {
+    throw Error(`${path}: ${error instanceof Error ? error.name : "request failed"}`);
+  }
+  const ray = response.headers.get("cf-ray");
+  if (!response.ok)
+    throw Error(`${path}: HTTP ${response.status}${ray ? " cf-ray=" + ray : ""}`);
+  return response;
+}
 const password = process.env.LIVEROW_EDITOR_PASSWORD;
 if (!password) throw Error("Set LIVEROW_EDITOR_PASSWORD for the test shop");
-const login = await fetch(new URL("/login", base), {
+const login = await request("/login", {
   method: "POST",
   headers: { Origin: base.origin },
   body: password,
 });
-if (!login.ok) throw Error("Editor login failed");
-const cookie = login.headers.get("set-cookie")!.split(";")[0];
+const cookie = login.headers.get("set-cookie")?.split(";")[0];
+if (!cookie) throw Error("Editor login returned no session cookie");
 async function post(path: string, body: unknown) {
-  const res = await fetch(new URL("/sync/" + path, base), {
+  const res = await request("/sync/" + path, {
     method: "POST",
     headers: { Cookie: cookie, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!res.ok) throw Error("HTTP " + res.status + " on " + path);
   return res.json();
 }
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -26,6 +47,15 @@ async function until(stage: string, check: () => boolean, detail = () => "") {
     await pause(10);
   }
 }
+function p95(samples: number[]) {
+  const sorted = [...samples].sort((a, b) => a - b);
+  return sorted.length ? Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1]) : null;
+}
+const connectionTimings = () => ({
+  ticket: [] as number[],
+  upgrade: [] as number[],
+  firstResult: [] as number[],
+});
 // Optional second argument: viewersxtopics pairs, for example 3000x1,3000x50.
 const sizes = process.argv[3]
   ? process.argv[3].split(",").map((pair) => pair.split("x").map(Number))
@@ -36,27 +66,54 @@ const sizes = process.argv[3]
       [1000, 50],
     ];
 for (const [count, topics] of sizes) {
-  const sockets: WebSocket[] = [],
+  const sockets = new Set<WebSocket>(),
     delays: number[] = [],
     errors: string[] = [];
   const clocks = new Array<number>(count).fill(-1),
     started = new Map<number, number>(),
     seen = new Set<number>(),
     codes = new Set<number>();
-  let closed = 0,
-    leaving = false;
+  const summary = (timings: ReturnType<typeof connectionTimings>) => ({
+    subscribed: timings.firstResult.length,
+    ticketP95ms: p95(timings.ticket),
+    upgradeP95ms: p95(timings.upgrade),
+    firstResultP95ms: p95(timings.firstResult),
+  });
+  let closed = 0;
+  let phase = "connect";
+  const initial = connectionTimings(), reconnect = connectionTimings();
+  const disconnectAll = () => {
+    for (const ws of sockets) {
+      sockets.delete(ws);
+      ws.close(1000);
+    }
+  };
+  const assertHealthy = () => {
+    if (errors.length) throw Error(errors[0]);
+  };
   const states = new Array<string | undefined>(count);
-  const open = async (i: number) => {
-    const id = 10000 + (i % topics),
-      { ticket } = await post("ticket", { name: "order", args: { id } });
+  const open = async (
+    i: number,
+    timings: ReturnType<typeof connectionTimings>,
+  ) => {
+    const id = 10000 + (i % topics);
+    const ticketStart = performance.now();
+    const { ticket } = await post("ticket", { name: "order", args: { id } });
+    const upgradeStart = performance.now();
+    timings.ticket.push(upgradeStart - ticketStart);
+    let subscribedAt = 0;
+    let socketFailure: string | undefined;
     const url = new URL("/sync/socket", base);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(url.href, {
       protocols: [ticket],
       headers: { Origin: base.origin },
     });
-    sockets.push(ws);
-    ws.onopen = () =>
+    sockets.add(ws);
+    ws.onopen = () => {
+      if (!sockets.has(ws)) return;
+      subscribedAt = performance.now();
+      timings.upgrade.push(subscribedAt - upgradeStart);
       ws.send(
         JSON.stringify({
           v: 1,
@@ -66,12 +123,34 @@ for (const [count, topics] of sizes) {
           args: { id },
         }),
       );
+    };
+    const fail = (reason: string) => {
+      if (!sockets.has(ws) || socketFailure) return;
+      socketFailure = `viewer ${i}: ${reason}`;
+      errors.push(socketFailure);
+    };
     ws.onmessage = (e) => {
-      const m = JSON.parse(String(e.data));
-      if (m.type !== "result") {
-        if (m.type === "error" || m.type === "denied") errors.push(m.type);
+      if (!sockets.has(ws)) return;
+      let m;
+      try {
+        m = JSON.parse(String(e.data));
+      } catch {
+        fail("invalid socket message");
         return;
       }
+      if (!m || typeof m !== "object") {
+        fail("invalid socket message");
+        return;
+      }
+      if (m.type !== "result") {
+        if (m.type === "error" || m.type === "denied") fail(m.type);
+        return;
+      }
+      if (!Number.isSafeInteger(m.version) || !Array.isArray(m.data)) {
+        fail("invalid result");
+        return;
+      }
+      if (clocks[i] < 0) timings.firstResult.push(performance.now() - subscribedAt);
       if (
         clocks[i] >= 0 &&
         m.version > clocks[i] &&
@@ -85,25 +164,40 @@ for (const [count, topics] of sizes) {
       clocks[i] = m.version;
     };
     ws.onclose = (e) => {
-      if (leaving) return;
+      if (!sockets.has(ws)) return;
       closed++;
       codes.add(e.code);
+      fail(`socket closed (code ${e.code})`);
     };
-    ws.onerror = () => errors.push("socket error");
+    ws.onerror = () =>
+      fail(subscribedAt ? "socket error after upgrade" : "socket upgrade failed");
     await until(
       "first result",
-      () => clocks[i] >= 0 || errors.length > 0,
-      () => `viewer ${i} of ${count}, socket state ${ws.readyState}`,
+      () => clocks[i] >= 0 || !!socketFailure,
+      () => `viewer ${i} of ${count}, waiting for ${subscribedAt ? "subscription result" : "WebSocket upgrade"}`,
     );
+    if (socketFailure) throw Error(socketFailure);
   };
+  async function openBatch(
+    first: number,
+    size: number,
+    timings: ReturnType<typeof connectionTimings>,
+  ) {
+    const results = await Promise.allSettled(
+      Array.from({ length: Math.min(size, count - first) }, (_, j) =>
+        open(first + j, timings),
+      ),
+    );
+    const failed = results.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
+    assertHealthy();
+  }
   try {
     for (let i = 0; i < count; i += 20) {
-      await Promise.all(
-        Array.from({ length: Math.min(20, count - i) }, (_, j) => open(i + j)),
-      );
-      if (errors.length) throw Error(errors[0]);
+      await openBatch(i, 20, initial);
     }
     for (let wave = 0; wave < 3; wave++) {
+      phase = "update " + wave;
       seen.clear();
       await Promise.all(
         Array.from({ length: topics }, async (_, n) => {
@@ -118,16 +212,17 @@ for (const [count, topics] of sizes) {
       );
       await until(
         "update " + wave,
-        () => seen.size === count,
+        () => seen.size === count || errors.length > 0,
         () =>
           `${seen.size} of ${count} seen, ${closed} closed, codes ${[...codes]}`,
       );
+      assertHealthy();
       if (!states.every((s) => s === (wave % 2 ? "received" : "shipped")))
         throw Error("Wrong screen after push");
     }
     // Drop all connections, write while offline, and reconnect in concurrent bursts.
-    leaving = true;
-    for (const ws of sockets.splice(0)) ws.close(1000);
+    phase = "offline write";
+    disconnectAll();
     const before = clocks.slice();
     await Promise.all(
       Array.from({ length: topics }, (_, n) =>
@@ -140,10 +235,9 @@ for (const [count, topics] of sizes) {
     );
     clocks.fill(-1);
     const restart = performance.now();
+    phase = "reconnect";
     for (let i = 0; i < count; i += 100) {
-      await Promise.all(
-        Array.from({ length: Math.min(100, count - i) }, (_, j) => open(i + j)),
-      );
+      await openBatch(i, 100, reconnect);
     }
     if (
       !states.every((s) => s === "received") ||
@@ -151,20 +245,34 @@ for (const [count, topics] of sizes) {
     )
       throw Error("Stale after reconnect");
     const reconnectMs = Math.round(performance.now() - restart);
-    delays.sort((a, b) => a - b);
     console.log(
       JSON.stringify({
         viewers: count,
         topics,
         deliveries: delays.length,
         reconnectMs,
-        p95ms: Math.round(delays[Math.ceil(delays.length * 0.95) - 1]),
+        p95ms: p95(delays),
+        initial: summary(initial),
+        reconnect: summary(reconnect),
         errors: errors.length,
       }),
     );
+  } catch (error) {
+    console.error(JSON.stringify({
+      phase,
+      viewers: count,
+      topics,
+      initial: summary(initial),
+      reconnect: summary(reconnect),
+      deliveredThisWave: seen.size,
+      closed,
+      closeCodes: [...codes],
+      error: error instanceof Error ? error.message : String(error),
+    }));
+    process.exitCode = 1;
+    break;
   } finally {
-    leaving = true;
-    for (const ws of sockets) ws.close();
+    disconnectAll();
     await pause(1000);
   }
 }
