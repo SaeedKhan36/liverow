@@ -1,0 +1,98 @@
+# Production validation record
+
+For the newer results and remaining release gates, see the December 13
+[security review](evidence/2026-12-13-security-review.md),
+[hosted D1 rehearsal](evidence/2026-12-13-hosted-d1-recovery.md), and
+[local PostgreSQL tests](evidence/2026-12-13-local-postgres.md).
+
+## 2026-12-04
+
+Baseline commit: `7268959`. Results below are local unless explicitly stated.
+
+| Check | Result |
+|---|---|
+| TypeScript, engine and CLI | Passed |
+| Baseline unit and integration suite | 72 passed, 3 skipped |
+| Unit and integration suite with patched WebSocket dependency | 72 passed, 3 skipped |
+| Suite including diagnostics and backlog alert tests | 76 passed, 3 skipped |
+| CLI backlog alert regression | Passed; detects a stuck topic beyond the 20 displayed rows |
+| Generated application on plain Node.js | Passed on Node 24.12.0 |
+| Upgrade compatibility harness | Passed |
+| Upgrade harness after diagnostics changes | Passed from first release `75fb628` |
+| Dependency audit | No vulnerabilities after overriding `ws` to a patched version |
+| Four-hour D1 random-failure soak, seed 7 | Passed; 14,408.83 seconds wall time |
+| Four-hour local PostgreSQL random-failure soak, seed 7 | Passed; 14,410.77 seconds wall time |
+| Browser checks | 11 passed |
+| Automated guide rehearsal | Passed; independent newcomer trial remains open |
+| Static security analysis | CodeQL workflow added; execution pending |
+| Diagnostics packaging | All seven packages compiled and packed |
+| Auth0 and Clerk adapters | Type checked; live provider accounts not tested |
+
+Both local soaks completed successfully with `SOAK_SECONDS=14400` and
+`SOAK_SEED=7`. They started before the later diagnostics changes, from the
+working tree based on `7268959`, with the patched WebSocket dependency. The
+reported test execution times were 14,406.28 seconds for D1 and 14,407.92
+seconds for PostgreSQL. Each run selected one dialect and skipped the other.
+The captured reporter output contains no round or action counts, so none are
+claimed. Retained output: [D1](evidence/2026-12-04-soak-d1.txt) and
+[PostgreSQL](evidence/2026-12-04-soak-postgres.txt).
+
+The latest generated-app Node compatibility check also passed on Node 24.12.0.
+The diagnostics runtime check confirms that inspection counts a connected viewer
+after Durable Object hibernation. Tests also check access denial before database
+or room reads, HTML escaping, partition counts and rejection of writes.
+
+## Local load repetition, 2026-12-04
+
+Fresh shop test database, one load generator on the same machine as Miniflare,
+four rooms per order, one topic, three update waves. The long D1 and PostgreSQL
+soak processes were also running on this machine. These are development-runtime
+measurements, not Cloudflare capacity claims or multi-region results.
+
+| Viewers | Deliveries | Delivery p95 | Reconnect all | Reported errors |
+|---|---|---|---|---|
+| 1,000 | 3,000 | 204 ms | 13.535 s | 0 |
+| 3,000 | 9,000 | 348 ms | 37.320 s | 0 |
+
+The 3,000-viewer cloud timeout remains unexplained by these local results.
+
+A subsequent run on a fresh local database with **eight** rooms completed
+5,000 viewers, 15,000 deliveries, 696 ms delivery p95, 64.237 seconds to reconnect
+all viewers, and zero reported errors. It used the same machine and background
+soak processes. All three update waves and the final restored screen assertions
+passed. The updated load harness with bounded HTTP requests and stage progress
+was used for this run. These results do not establish 5,000-viewer cloud capacity.
+
+Cloudflare authentication was available, but the accessible account listed no
+Hyperdrive configurations. Hosted PostgreSQL credentials were not available in
+the inspected local configuration. Hosted checks have not run.
+
+The soak workflow runs each database in a separate job and retains the commit,
+runtime versions, seed, duration and test output as artifacts. It is manually
+dispatched; its existence does not count as a passing soak. Local PostgreSQL
+results do not establish deployed Hyperdrive behavior.
+
+## Gates requiring external evidence
+
+Supabase and RDS Worker validation through Hyperdrive, hosted load and failure
+tests, multi-region reconnect measurements, independent security review, a
+newcomer guide trial, an independent restore drill, delivery of real alert emails,
+and two outside applications operating for two weeks remain open. Account and
+brand ownership, support commitments, and publication also remain release gates.
+
+Record actual configurations and results before closing a gate. Keep credentials
+out of reports and committed artifacts. Use dedicated databases for destructive
+failure and restore tests.
+
+## Engineering work still open
+
+Making the D1 debugging log optional requires redesigning commit change
+discovery: `d1Store.commit` currently records the starting log position and uses
+the new rows to determine which topics to notify. PostgreSQL commits likewise
+read transaction-local log rows. Disabling the trigger inserts alone would lose
+notifications. This optimization has not been implemented and the existing
+per-save cost figures remain unchanged.
+
+Measured cloud resource totals at each target scale, multi-region reconnect
+repetitions and multi-generator cloud runs remain open. The current cost table
+contains explicitly labeled monthly estimates, not newly measured bills.

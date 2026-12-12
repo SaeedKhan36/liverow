@@ -1,0 +1,9 @@
+$ vitest run tests/soak.test.ts -t "postgres viewers"
+
+ RUN  v4.1.12 /home/saeedkhan/.t3/projects/liverow
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 1 skipped (2)
+   Start at  15:27:46
+   Duration  14410.77s (transform 549ms, setup 0ms, import 2.34s, tests 14407.92s, environment 0ms)

@@ -12,20 +12,20 @@ On 2026-12-13, the [maintainer security review](evidence/2026-12-13-security-rev
 
 | Area | Evidence | Still missing |
 |---|---|---|
-| Correctness | Unit, browser, upgrade, random-failure and live Cloudflare checks pass | A soak of several hours in one run, and the same test against PostgreSQL |
-| Load | 1,000 viewers on one topic, 0.30 and 0.53 s p95 in two runs, 0 errors | Repeat runs, several regions, more than 1,200 viewers |
+| Correctness | Unit, browser, upgrade, live Cloudflare checks and local four-hour D1 and PostgreSQL soaks passed | Hosted PostgreSQL failure testing |
+| Load | 3,000 hosted viewers on one topic recovered after a transport drop | Diagnose the hosted 5,000-viewer upgrade timeout and repeat from multiple regions |
 | Security | Tickets, origins, access checks and limits are tested | Independent review |
-| Databases | D1 and Neon through Hyperdrive, live on Cloudflare | Load and random-failure tests on PostgreSQL |
+| Databases | D1 and Neon through Hyperdrive; direct store tests on Supabase and RDS | Load and random-failure tests on PostgreSQL |
 | Adoption | Guide, compiled packages, cross-site and token login | A newcomer who finishes the guide alone |
 | Operations | Runbook, restore steps, optional metrics | A connected alert, and a restore practised by someone new |
 
 ## Phase A: trust the engine
 
-1. **Soak test.** The test exists (`tests/soak.test.ts`), runs briefly in CI, and catches deliberately broken builds. Two 90-minute D1 runs (7,474 rounds, about 299,000 actions) and two 45-minute PostgreSQL runs (3,017 rounds, about 121,000 actions) also passed. A later 50-minute PostgreSQL run failed, which led to a real bug: an acknowledgement that overlapped a restore. It is fixed, and 1,790 restores in three runs then passed. Random schemas test the triggers on both databases. Three local 20-minute runs (2,271 rounds, about 91,000 actions) passed on 2026-11-25. Still to do: several hours of random writes, disconnects, revoked access, Worker deploys and lost notifications. Pass: no stale viewer, no leak, no topic stuck pending.
-2. **Neon.** Done on 2026-11-25: store tests directly, and permission, recovery and both `sweep` modes through Hyperdrive, including that it really sleeps. The random-failure test passes on local PostgreSQL. 300 viewers on Neon reached 1.06 s p95. On 2026-11-30 the adapter, trigger, CLI and upgrade suites passed on PostgreSQL 13, 15, 17 and 18 locally. On Supabase PostgreSQL 17.12 via the session pooler, retry, revocation, rollback and direct-write recovery passed. The 20-writer test reached the session connection limit. On 2026-12-01 all three direct store tests passed over verified TLS on Amazon RDS PostgreSQL 18.3 (db.t4g.micro), including 20 concurrent writers. Worker tests through Hyperdrive are pending for Supabase and RDS. A larger Neon load test is also pending.
+1. **Soak test.** The test exists (`tests/soak.test.ts`), runs briefly in CI, and catches deliberately broken builds. Two 90-minute D1 runs (7,474 rounds, about 299,000 actions) and two 45-minute PostgreSQL runs (3,017 rounds, about 121,000 actions) also passed. A later 50-minute PostgreSQL run failed, which led to a real bug: an acknowledgement that overlapped a restore. It is fixed, and 1,790 restores in three runs then passed. Random schemas test the triggers on both databases. Three local 20-minute runs (2,271 rounds, about 91,000 actions) passed on 2026-11-25. On 2026-12-04, uninterrupted four-hour local runs passed on both D1 and PostgreSQL with seed 7; see [validation evidence](validation.md). Still to do: hosted PostgreSQL random-failure validation through deployed infrastructure. Pass: no stale viewer, no leak, no topic stuck pending.
+2. **PostgreSQL.** Done on 2026-11-25: store tests directly, and permission, recovery and both `sweep` modes through Hyperdrive, including that it really sleeps. The random-failure test passes on local PostgreSQL. 300 viewers on Neon reached 1.06 s p95. On 2026-11-30 the adapter, trigger, CLI and upgrade suites passed on PostgreSQL 13, 15, 17 and 18 locally. On Supabase PostgreSQL 17.12 via the session pooler, retry, revocation, rollback and direct-write recovery passed. The 20-writer test reached the session connection limit. On 2026-12-01 all three direct store tests passed over verified TLS on Amazon RDS PostgreSQL 18.3 (db.t4g.micro), including 20 concurrent writers. Worker tests through Hyperdrive are pending for Supabase and RDS. A larger Neon load test is also pending.
 3. **Restore drill.** Done on 2026-11-25 with 20 viewers. It showed that viewers stay out of date until the epoch changes, so the runbook now says so. Still to do: one by a person who did not write it.
 4. **Failure alerts.** Events exist for failed notifications, sweeps, reads and requests. `onFailure` sends them anywhere, and a test breaks the database to check it. On 2026-11-27 the test app `liverow-realtest` was given email alerts through healthchecks.io, tested against a stand-in service: one email for a broken table, no false "healthy" while broken, and an email when the schedule stops. Still to do: connect the real healthchecks.io check and receive the email.
-5. **Independent security review** of tickets, origins, access queries, limits and the CLI. Prepared on 2026-11-27: [threat model](threat-model.md), [reviewer brief](review-brief.md), and a test deployment with accounts. Dependency audit is clean. Still to do: a static scan, then find a reviewer, fix every finding with a test, and have the reviewer check the fixes.
+5. **Independent security review** of tickets, origins, access queries, limits and the CLI. The [maintainer review and static scans](evidence/2026-12-13-security-review.md) are complete. Use the [threat model](threat-model.md) and [reviewer brief](review-brief.md) to commission the independent review, address confirmed findings with tests and have the reviewer check the fixes.
 6. **Real-life test.** Done on 2026-11-27 in `liverow-realtest`: a notice board built from the packed packages, with 10 browser tests and a load test with the real client, passing locally and on Cloudflare (245 to 321 ms per post, 50 and 200 students with connections cut, no wrong screens).
 
 ## Phase B: cost and scale
@@ -45,8 +45,8 @@ Done: the CLI runs on plain Node.js and npm.
 1. Newcomer trial of the guide, then fix every place they stopped. Do this early, because it can change the API.
 2. Done: typed query and mutation names shared between server and client.
 3. Done: optimistic updates and live pages.
-4. A small page showing topics, viewers and pending changes for debugging.
-5. Ready-made login examples for two common providers.
+4. Implemented: an opt-in operator debugging page showing pending topics, topic versions and connected viewers across room partitions. Each request requires application-supplied administrator authorization. See [operations](operations.md#operator-debugging-page).
+5. Implemented: [Auth0 and Clerk login adapters](../examples/auth/README.md), with server verification and client token refresh. Live provider-account validation remains open.
 
 ## Phase D: release
 
@@ -70,4 +70,4 @@ Testing currently shares a Cloudflare account, and its free quota, with another 
 
 ## Not planned yet
 
-Offline editing, live text search, native SDKs, and copying data between D1 and Neon.
+Offline editing, live text search, native SDKs, and copying data between D1 and PostgreSQL.

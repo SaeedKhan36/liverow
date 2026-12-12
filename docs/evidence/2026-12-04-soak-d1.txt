@@ -1,0 +1,9 @@
+$ vitest run tests/soak.test.ts -t "d1 viewers"
+
+ RUN  v4.1.12 /home/saeedkhan/.t3/projects/liverow
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 1 skipped (2)
+   Start at  15:27:45
+   Duration  14408.83s (transform 418ms, setup 0ms, import 2.01s, tests 14406.28s, environment 0ms)
