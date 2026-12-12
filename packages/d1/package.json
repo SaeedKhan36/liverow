@@ -5,7 +5,7 @@
   "dependencies": {
     "@liverow/core": "workspace:*"
   },
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "license": "MIT",
   "files": [
     "*.ts",
@@ -16,5 +16,20 @@
     "type": "git",
     "url": "git+https://github.com/SaeedKhan36/liverow.git",
     "directory": "packages/d1"
-  }
+  },
+  "homepage": "https://github.com/SaeedKhan36/liverow#readme",
+  "bugs": {
+    "url": "https://github.com/SaeedKhan36/liverow/issues"
+  },
+  "keywords": [
+    "liverow",
+    "cloudflare",
+    "workers",
+    "durable-objects",
+    "realtime",
+    "live-query",
+    "sync",
+    "d1",
+    "sqlite"
+  ]
 }

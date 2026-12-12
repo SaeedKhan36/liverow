@@ -12,7 +12,7 @@
     "jsonc-parser": "^3.3.1",
     "pg": "^8.23.1"
   },
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "license": "MIT",
   "files": [
     "*.ts",
@@ -27,5 +27,20 @@
   },
   "engines": {
     "node": ">=22.13"
-  }
+  },
+  "homepage": "https://github.com/SaeedKhan36/liverow#readme",
+  "bugs": {
+    "url": "https://github.com/SaeedKhan36/liverow/issues"
+  },
+  "keywords": [
+    "liverow",
+    "cloudflare",
+    "workers",
+    "durable-objects",
+    "realtime",
+    "live-query",
+    "sync",
+    "cli",
+    "wrangler"
+  ]
 }

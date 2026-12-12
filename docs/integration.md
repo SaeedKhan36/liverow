@@ -128,7 +128,7 @@ npm install -D @types/react @types/react-dom
 npm install @liverow/react
 ```
 
-From a checkout, install `../board-packages/liverow-react-0.1.0-alpha.1.tgz` instead. Use a `.tsx` file and `"jsx": "react-jsx"` in `tsconfig.json`, with `"include": ["*.ts", "*.tsx"]`. Then:
+From a checkout, install `../board-packages/liverow-react-0.1.0-alpha.2.tgz` instead. Use a `.tsx` file and `"jsx": "react-jsx"` in `tsconfig.json`, with `"include": ["*.ts", "*.tsx"]`. Then:
 
 ```tsx
 import { createLiveQueryHook } from "@liverow/react";

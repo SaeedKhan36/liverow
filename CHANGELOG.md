@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.2
+
+- Each package has a README on npm, with a working example, and npm keywords and links.
+
 ## 0.1.0-alpha.1 (published 2026-12-13)
 
 First npm release, under the `alpha` tag. Create an app with `npx @liverow/cli init`.
