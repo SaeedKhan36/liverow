@@ -68,7 +68,18 @@ Rehearsed on 2026-11-25 with 20 viewers connected: the restore took 4 seconds, t
 
 ## Load rehearsal
 
-Use a dedicated shop database. The harness mutates order IDs 10000–10049, opens up to 1,000 sockets, runs three update waves per scenario, and reports observed delivery p95. Set `LIVEROW_EDITOR_PASSWORD` in the test process environment. Run `bun tests/load.ts http://127.0.0.1:8891` from the repository root against the local shop. Before a cloud run, approve the target account, resources and cost ceiling. Record geographic placement, load-generator location, p95, failures, D1 row counts and Durable Object active time. Exercise mass reconnection before making a production capacity claim.
+For a fresh local database with four rooms per order, run
+`LIVEROW_LOAD_PARTS=4 bun tests/serve.ts shop 8895` through an environment with
+the repository's `node_modules/.bin` on `PATH`. In another terminal run
+`LIVEROW_EDITOR_PASSWORD=integration-only bun tests/load.ts http://127.0.0.1:8895 1000x1,3000x1`.
+This uses temporary local state and the integration-only password. Stop the
+server after the rehearsal. Progress messages identify connection, update and
+reconnection stages; HTTP requests time out after 30 seconds. Results go to
+stdout and progress goes to stderr, so retain both when investigating a failure.
+Multiple scenarios run sequentially; independent machines writing the same test
+orders concurrently can invalidate the expected-screen assertions.
+
+Use a dedicated shop database. The harness mutates order IDs 10000–10049, opens up to 1,000 sockets in its default scenarios, runs three update waves per scenario, and reports observed delivery p95. Set `LIVEROW_EDITOR_PASSWORD` in the test process environment. Run `bun tests/load.ts http://127.0.0.1:8891` from the repository root against the local shop. Before a cloud run, approve the target account, resources and cost ceiling. Record geographic placement, load-generator location, p95, failures, D1 row counts and Durable Object active time. Exercise mass reconnection before making a production capacity claim.
 
 Measured on the Workers Free plan, D1 region APAC, one load generator, one run per date, 0 errors:
 
@@ -82,6 +93,37 @@ Measured on the Workers Free plan, D1 region APAC, one load generator, one run p
 The second run used about 10,700 Worker requests, 15,800 Durable Object requests, 22,400 D1 rows read and 2,200 rows written, including a short smoke test. Network conditions differ between runs, so treat the comparison as a direction, not a guarantee.
 
 A new minute schedule took about 10 minutes to start after the first deployment. Cloudflare allows up to 15.
+
+## Operator debugging page
+
+`debugPage` from `@liverow/server` returns a request handler. Mount it explicitly
+on a route in your Worker and supply your own administrator check:
+
+```ts
+import { debugPage } from "@liverow/server";
+
+const diagnostics = debugPage(app, async (request, env) => {
+  const user = await app.authenticate(request, env);
+  return user.expires > Date.now() && user.id === env.OPERATOR_ID;
+});
+
+// In your Worker fetch handler, before forwarding to the engine:
+if (new URL(request.url).pathname === "/admin/liverow")
+  return diagnostics(request, env);
+```
+
+Add `OPERATOR_ID` to your application's environment type and configure it for an
+administrator account. Authentication alone is insufficient: ordinary users
+must fail the administrator check. Do not put a shared credential in the URL.
+The handler authorizes every request, permits only GET and disables caching.
+Its display is limited to topic names, versions and aggregate connection counts.
+
+The page lists up to 32 pending topics with pagination. Inspect a topic by its
+exact encoded name to see its version, acknowledgement and open connection count
+across all remembered room partitions. Connection counts include expired sessions
+awaiting cleanup. They are observations made at different instants, rather than a
+transactional total. Inspection wakes the topic's rooms; the page refreshes only
+when requested. A topic with no recorded changes can still have viewers.
 
 ## PostgreSQL adapter
 

@@ -71,6 +71,13 @@ const connectionTimings = () => ({
   firstResult: [] as number[],
 });
 for (const [count, topics] of sizes) {
+  const progress = (stage: string, connected?: number) =>
+    console.error(JSON.stringify({ stage, viewers: count, topics, connected }));
+  const connectionProgress = (stage: string, first: number, batch: number) => {
+    const connected = Math.min(first + batch, count);
+    if (connected === count || Math.floor(connected / 500) > Math.floor(first / 500))
+      progress(stage, connected);
+  };
   const sockets = new Set<LoadSocket>(),
     delays: number[] = [],
     errors: string[] = [];
@@ -207,11 +214,14 @@ for (const [count, topics] of sizes) {
     assertHealthy();
   }
   try {
+    progress("connecting", 0);
     for (let i = 0; i < count; i += 20) {
       await openBatch(i, 20, initial);
+      connectionProgress("connecting", i, 20);
     }
     for (let wave = 0; wave < 3; wave++) {
       phase = "update " + wave;
+      progress("update " + wave);
       seen.clear();
       await Promise.all(
         Array.from({ length: topics }, async (_, n) => {
@@ -256,8 +266,10 @@ for (const [count, topics] of sizes) {
     clocks.fill(-1);
     const restart = performance.now();
     phase = "reconnect";
+    progress("reconnecting", 0);
     for (let i = 0; i < count; i += reconnectBatch) {
       await openBatch(i, reconnectBatch, reconnect);
+      connectionProgress("reconnecting", i, reconnectBatch);
     }
     if (
       !states.every((s) => s === "received") ||
