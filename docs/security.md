@@ -10,4 +10,13 @@ The transport bounds HTTP bodies, socket messages, stored subscription state, su
 
 Validate the actual application's origin, session revocation, grants, upload controls, and Cloudflare limits in its target account before exposing private data.
 
+The optional `debugPage` handler exposes topic names, versions and connection
+counts. Mount it only behind an administrator check; it is not installed by the
+engine automatically. The callback must validate both current authentication and
+operator permission on every request. Ordinary application login is insufficient.
+The page disables caching, escapes topic names and forbids framing. Topic names
+can contain encoded application IDs. The room's internal
+inspection operation is available through the Durable Object binding, not as an
+engine HTTP route. Do not forward arbitrary public paths to that binding.
+
 To report a vulnerability, follow [the security policy](../SECURITY.md).

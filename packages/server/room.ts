@@ -79,6 +79,11 @@ export function makeRoom<E extends Env>(
       return next;
     }
     async fetch(r: Request) {
+      if (new URL(r.url).pathname === "/inspect")
+        return Response.json({
+          viewers: this.ctx.getWebSockets().length,
+          parts: await this.parts(),
+        });
       if (new URL(r.url).pathname === "/notify") {
         const { topic } = await r.json<{ topic: string }>();
         this.dirty = true;

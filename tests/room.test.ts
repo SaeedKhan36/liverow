@@ -86,6 +86,11 @@ test("runtime evicts a live room and restores the subscription from its attachme
     await db.prepare("INSERT INTO products VALUES(55,8)").run();
     pending = next();
     const ns = await mf.getDurableObjectNamespace("ROOMS");
+    expect((await mf.dispatchFetch(base + "/sync/inspect", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    })).status).toBe(404);
+    const inspection = await ns.get(ns.idFromName("inventory")).fetch("http://room/inspect");
+    expect(await inspection.json()).toEqual({ viewers: 1, parts: [] });
     await ns.get(ns.idFromName("inventory")).fetch("http://room/notify", {
       method: "POST",
       body: JSON.stringify({ topic: "inventory", version: 1 }),
