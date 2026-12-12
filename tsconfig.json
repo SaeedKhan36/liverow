@@ -18,6 +18,7 @@
     "examples/*/worker.ts",
     "examples/*/browser.ts",
     "examples/chat/login.ts",
+    "examples/auth/*.ts",
     "packages/postgres",
     "tests/types.ts"
   ]

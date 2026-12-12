@@ -215,6 +215,9 @@ Read that header in `authenticate`. If you use cookies instead, they must be `Sa
 
 ## Use your login provider
 
+Copyable [Auth0 and Clerk adapters](../examples/auth/README.md) include server
+verification and client token refresh wiring for an existing provider login.
+
 Any provider that issues signed JWTs (RS256 or ES256) works. Copy its issuer, your audience, and its key set address:
 
 ```ts
