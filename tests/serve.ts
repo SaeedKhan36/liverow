@@ -2,6 +2,9 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const [app, port] = process.argv.slice(2);
+const parts = Number(process.env.LIVEROW_LOAD_PARTS ?? 1);
+if (!Number.isInteger(parts) || parts < 1 || parts > 64)
+  throw Error("LIVEROW_LOAD_PARTS must be a whole number from 1 to 64");
 const state = mkdtempSync(join(tmpdir(), "liverow-"));
 mkdirSync("test-results/state", { recursive: true });
 writeFileSync("test-results/state/" + app, state);
@@ -55,6 +58,7 @@ const worker = Bun.spawn(
     "DEMO_PASSWORD:integration-only",
     "--var",
     "STUDENT_PASSWORD:integration-student",
+    ...(app === "shop" ? ["--var", "ORDER_PARTS:" + parts] : []),
     ...login,
   ],
   { stderr: "inherit", stdout: "inherit" },

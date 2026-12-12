@@ -30,3 +30,10 @@ result. The Worker and trigger were newly deployed for the rehearsal.
 - On the same revision, the 5,000-viewer run used eight rooms and reached
   3,838 initial subscriptions. A WebSocket upgrade timed out before the update
   waves. The cause remains open. Repeat with generators in multiple regions.
+
+## Local follow-up
+
+On `902982a` with the eight-room fixture configuration, a single PC ran
+5,000 viewers against a fresh Miniflare D1 database. It delivered all 15,000
+updates with a delivery p95 of 279 ms and zero reported errors. All 5,000
+viewers reconnected in 32.128 seconds and received the offline write.
