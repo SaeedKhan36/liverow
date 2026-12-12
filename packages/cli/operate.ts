@@ -30,10 +30,15 @@ export function status(run: Run, remote: boolean) {
     where,
     "SELECT t.topic,t.version,t.acked,(SELECT MIN(created_at) FROM _sync_log l WHERE l.topic=t.topic AND l.version>t.acked) since FROM _sync_topic t WHERE t.version>t.acked ORDER BY t.topic LIMIT 20",
   );
-  let stuck = 0;
+  // Alert across the whole backlog, including topics beyond the displayed first page.
+  const [health] = query(
+    run,
+    where,
+    "SELECT EXISTS(SELECT 1 FROM _sync_log l JOIN _sync_topic t ON t.topic=l.topic WHERE t.version>t.acked AND l.version>t.acked AND l.created_at<unixepoch()-300) stuck",
+  );
+  const stuck = Number(health.stuck);
   for (const row of rows) {
     const age = row.since === null ? 0 : ago(Number(row.since));
-    if (age > 300) stuck++;
     console.log(
       `  ${row.topic}  version ${row.version}  handled ${row.acked}  waiting ${age}s${age > 300 ? "  STUCK" : ""}`,
     );
