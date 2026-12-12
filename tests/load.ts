@@ -22,6 +22,16 @@ async function request(path: string, init: RequestInit) {
     throw Error(`${path}: HTTP ${response.status}${ray ? " cf-ray=" + ray : ""}`);
   return response;
 }
+// Optional second argument: viewersxtopics pairs, for example 3000x1,3000x50.
+const sizes = (process.argv[3] ?? "100x1,500x1,1000x1,1000x50")
+  .split(",")
+  .map((pair) => {
+    if (!/^\d+x\d+$/.test(pair)) throw Error("Expected a viewersxtopics pair");
+    const [viewers, topics] = pair.split("x").map(Number);
+    if (!Number.isSafeInteger(viewers) || topics < 1 || topics > 50 || viewers < topics)
+      throw Error("Use at most 50 topics with at least one viewer per topic");
+    return [viewers, topics];
+  });
 const password = process.env.LIVEROW_EDITOR_PASSWORD;
 if (!password) throw Error("Set LIVEROW_EDITOR_PASSWORD for the test shop");
 const login = await request("/login", {
@@ -29,7 +39,7 @@ const login = await request("/login", {
   headers: { Origin: base.origin },
   body: password,
 });
-const cookie = login.headers.get("set-cookie")?.split(";")[0];
+const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
 if (!cookie) throw Error("Editor login returned no session cookie");
 async function post(path: string, body: unknown) {
   const res = await request("/sync/" + path, {
@@ -56,15 +66,6 @@ const connectionTimings = () => ({
   upgrade: [] as number[],
   firstResult: [] as number[],
 });
-// Optional second argument: viewersxtopics pairs, for example 3000x1,3000x50.
-const sizes = process.argv[3]
-  ? process.argv[3].split(",").map((pair) => pair.split("x").map(Number))
-  : [
-      [100, 1],
-      [500, 1],
-      [1000, 1],
-      [1000, 50],
-    ];
 for (const [count, topics] of sizes) {
   const sockets = new Set<WebSocket>(),
     delays: number[] = [],
@@ -98,7 +99,8 @@ for (const [count, topics] of sizes) {
   ) => {
     const id = 10000 + (i % topics);
     const ticketStart = performance.now();
-    const { ticket } = await post("ticket", { name: "order", args: { id } });
+    const { ticket } = await post("ticket", { name: "order", args: { id } }) as { ticket?: unknown };
+    if (typeof ticket !== "string") throw Error(`viewer ${i}: missing subscription ticket`);
     const upgradeStart = performance.now();
     timings.ticket.push(upgradeStart - ticketStart);
     let subscribedAt = 0;
@@ -108,7 +110,7 @@ for (const [count, topics] of sizes) {
     const ws = new WebSocket(url.href, {
       protocols: [ticket],
       headers: { Origin: base.origin },
-    });
+    } as unknown as string[]);
     sockets.add(ws);
     ws.onopen = () => {
       if (!sockets.has(ws)) return;
