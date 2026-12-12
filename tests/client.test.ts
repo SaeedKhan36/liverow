@@ -138,6 +138,35 @@ test("shares a subscription and rejects older versions and obsolete socket messa
   await vi.advanceTimersByTimeAsync(500);
 });
 
+test("an earlier HTTP denial does not erase a newer fallback result", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  const reads: ((response: Response) => void)[] = [];
+  let issuedTicket = false;
+  vi.stubGlobal("fetch", vi.fn(async (url: URL) => {
+    if (url.pathname.endsWith("/read"))
+      return new Promise<Response>((resolve) => reads.push(resolve));
+    if (issuedTicket) return new Response(null, { status: 503 });
+    issuedTicket = true;
+    return Response.json({ topic: "x", ticket: "t" });
+  }));
+  const client = createClient("http://localhost");
+  const stop = client.watch("q", {}, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  Socket.all[0].close();
+  await vi.advanceTimersByTimeAsync(6500);
+  expect(reads).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(reads).toHaveLength(2);
+  reads[1](Response.json({ epoch: "a", version: 1, data: [1] }));
+  await vi.advanceTimersByTimeAsync(0);
+  reads[0](new Response(null, { status: 403 }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(client.get("q", {}).data).toEqual([1]);
+  stop();
+  await vi.advanceTimersByTimeAsync(500);
+});
+
 // A live view of one query plus control over how the next saves answer.
 async function optimistic() {
   vi.useFakeTimers();
@@ -147,12 +176,13 @@ async function optimistic() {
     "fetch",
     vi.fn((url: URL, init: RequestInit) =>
       String(url).endsWith("mutate")
-        ? new Promise((resolve, reject) =>
+        ? new Promise((resolve, reject) => {
+            init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
             saves.push({
               body: JSON.parse(String(init.body)),
               answer: (r) => (r instanceof Error ? reject(r) : resolve(r)),
-            }),
-          )
+            });
+          })
         : Promise.resolve(Response.json({ topic: "x", ticket: "t" })),
     ),
   );
@@ -256,6 +286,16 @@ test("repeats an unclear save with the same ID, then gives up and undoes it", as
   }
   await expect(lost).rejects.toThrow("offline");
   expect(t.data()).toEqual([1, 2]);
+  t.stop();
+});
+test("a save with no HTTP response stops waiting and removes its optimistic change", async () => {
+  const t = await optimistic();
+  const work = t.add(2);
+  await t.tick();
+  expect(t.data()).toEqual([1, 2]);
+  await t.tick(30000);
+  await expect(work).rejects.toMatchObject({ name: "AbortError" });
+  expect(t.data()).toEqual([1]);
   t.stop();
 });
 test("never shows a guess without access, after a restore, or for good", async () => {

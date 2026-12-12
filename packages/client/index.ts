@@ -90,19 +90,27 @@ export function createClient<A extends Shape = Shape>(
     typeof options === "string" ? { base: options } : options;
   const entries = new Map<string, Entry>(),
     rooms = new Map<string, Channel>();
-  async function request(path: string, body: unknown) {
-    const res = await fetch(new URL("/sync/" + path, base), {
-      method: "POST",
-      credentials: "include",
-      headers: { ...(await headers?.()), "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (!res.ok)
-      throw Object.assign(Error("HTTP " + res.status), { status: res.status });
-    return res;
+  async function request<T>(path: string, body: unknown) {
+    const credentials = await headers?.();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+      const response = await fetch(new URL("/sync/" + path, base), {
+        method: "POST",
+        credentials: "include",
+        headers: { ...credentials, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
+      if (!response.ok)
+        throw Object.assign(Error("HTTP " + response.status), { status: response.status });
+      return { response, value: (await response.json()) as T };
+    } finally {
+      clearTimeout(timer);
+    }
   }
   const post = async <T>(path: string, body: unknown) =>
-    (await request(path, body)).json() as Promise<T>;
+    (await request<T>(path, body)).value;
   function render(e: Entry, status: Status) {
     let data = e.snap?.data;
     if (data)
@@ -152,8 +160,7 @@ export function createClient<A extends Shape = Shape>(
       let res: Response;
       let result: any;
       try {
-        res = await request("mutate", body);
-        result = await res.json();
+        ({ response: res, value: result } = await request("mutate", body));
       } catch (error) {
         const status = (error as { status?: number }).status ?? 0;
         // Refused for good, or out of time. Otherwise the save may have happened, so ask again.
@@ -252,7 +259,9 @@ export function createClient<A extends Shape = Shape>(
         update(e, "live", snap);
     } catch (err) {
       if (
+        e.pollId === request &&
         e.room === c &&
+        socket === c.socket &&
         c.socket?.readyState !== 1 &&
         [401, 403].includes((err as any).status)
       )

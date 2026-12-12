@@ -55,6 +55,9 @@ const client = createClient<BoardApi>();
 
 `createClient()` uses the page origin. `watch(name, args, callback)` returns an unsubscribe function. `get(name, args)` returns a stable snapshot for external-store subscriptions. `mutate(name, args, mutationId?)` issues a normal HTTP write. The client keeps subscriptions in memory, shares sockets by topic, retries with jitter, and switches to 15-second HTTP reads after repeated socket failures.
 
+Once sent, an HTTP request has 30 seconds to return its response. If a save
+times out, use the same mutation ID when retrying an uncertain outcome.
+
 ```tsx
 import { createClient } from "@liverow/client";
 import { createLiveQueryHook } from "@liverow/react";
