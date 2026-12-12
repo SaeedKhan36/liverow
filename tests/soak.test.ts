@@ -17,6 +17,10 @@ import rules from "./fixtures/soak.rules";
 
 const seconds = Number(process.env.SOAK_SECONDS ?? 15);
 const seed = Number(process.env.SOAK_SEED ?? 1);
+if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 16200)
+  throw Error("SOAK_SECONDS must be greater than zero and at most 16200");
+if (!Number.isSafeInteger(seed))
+  throw Error("SOAK_SEED must be a safe integer");
 const teams = ["A", "B", "C"],
   users = ["u1", "u2", "u3", "u4", "u5", "u6"];
 
@@ -337,6 +341,7 @@ test.each(["d1", "postgres"])(
       const until = Date.now() + seconds * 1000;
       const trail: string[] = [];
       let rounds = 0;
+      let reported = Date.now();
       while (Date.now() < until || rounds < 2) {
         for (let i = 0; i < 40; i++) {
           let at = random() * total;
@@ -357,6 +362,14 @@ test.each(["d1", "postgres"])(
         }
         expect(leaks).toEqual([]);
         rounds++;
+        if (Date.now() - reported >= 60000) {
+          console.log(JSON.stringify({
+            progress: true, seed, dialect, rounds,
+            remainingSeconds: Math.max(0, Math.ceil((until - Date.now()) / 1000)),
+            kept, undone, ...counts,
+          }));
+          reported = Date.now();
+        }
       }
       console.log(
         JSON.stringify({ seed, dialect, rounds, kept, undone, ...counts }),

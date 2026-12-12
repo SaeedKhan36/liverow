@@ -1,0 +1,53 @@
+name: long soak
+on:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds per database (at least four hours for release evidence)
+        default: "14400"
+        required: true
+      seed:
+        description: Reproducible random seed
+        default: "7"
+        required: true
+permissions:
+  contents: read
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [d1, postgres]
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      SOAK_SECONDS: ${{ inputs.seconds }}
+      SOAK_SEED: ${{ inputs.seed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - name: Record configuration
+        run: |
+          git rev-parse HEAD > soak.txt
+          bun --version >> soak.txt
+          node --version >> soak.txt
+          printf 'database=%s seconds=%s seed=%s\n' '${{ matrix.database }}' "$SOAK_SECONDS" "$SOAK_SEED" >> soak.txt
+      - name: Exercise random failures
+        shell: bash
+        run: |
+          set -o pipefail
+          bun run test tests/soak.test.ts -t '${{ matrix.database }} viewers' 2>&1 | tee -a soak.txt
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: soak-${{ matrix.database }}-${{ github.run_id }}
+          path: soak.txt
