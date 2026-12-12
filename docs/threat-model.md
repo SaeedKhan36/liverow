@@ -51,7 +51,7 @@ every change ─▶ room re-runs access SQL and the data SQL in one database rea
 | T11 | Reach internal room routes (`/notify`, `/sweep`, `/refresh`) from outside | Rooms are reachable only through the Worker, which never forwards those paths | security "internal routes and names are unreachable" |
 | T12 | Bad login tokens (JWT) | Signature, issuer, audience, expiry and not-before are checked; keys are cached and refetched slowly on rotation | `tests/jwt.test.ts` |
 | T13 | Stale or wrong screens after failures | Minute check repairs lost notifications; restore changes the epoch | soak and browser tests; realtest tests 4, 5, 7 |
-| T14 | Secrets or private data in logs | Error text can contain SQL and topics can contain encoded IDs | Not prevented: restrict log access (operations guide) |
+| T14 | Secrets or private data in logs or alerts | Sync failure logs and alert payloads use fixed messages by default. Raw diagnostics require an operator setting, and topic names can contain encoded IDs. | Security alert test verifies the fixed message. Restrict log access as described in the [runbook](operations.md#recovery-and-observability). |
 
 ## Known weak spots to look at first
 

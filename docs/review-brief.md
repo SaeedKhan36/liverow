@@ -4,7 +4,7 @@ For the person reviewing LiveRow. Read [the threat model](threat-model.md) first
 
 ## What LiveRow is
 
-A sync engine on Cloudflare Workers, Durable Objects and D1. When a row changes, every screen allowed to see it updates without a refresh. Apps bring their own login, SQL and permissions.
+A sync engine on Cloudflare Workers and Durable Objects with D1 or PostgreSQL through Hyperdrive. When a row changes, every screen allowed to see it updates without a refresh. Apps bring their own login, SQL and permissions.
 
 ## In scope
 
@@ -14,13 +14,14 @@ A sync engine on Cloudflare Workers, Durable Objects and D1. When a row changes,
 | Rooms: sockets, re-checking access, message limits | `packages/server/room.ts` |
 | Login tokens | `packages/server/jwt.ts` |
 | Saves and guards in D1 | `packages/d1/store.ts`, `packages/d1/index.ts` |
+| PostgreSQL snapshots, tracking triggers, guarded writes and recovery | `packages/postgres/index.ts`, `packages/cli/postgres.ts` |
 | Browser client | `packages/client/index.ts`, `packages/client/pages.ts` |
 | CLI that deploys and restores | `packages/cli/index.ts`, `packages/cli/operate.ts` |
 | A real app built on it | `liverow-realtest/app`: login, permissions, file upload and download |
 
 The repositories are private. The owner gives the reviewer read access to `liverow` and `liverow-realtest`.
 
-Out of scope: Cloudflare itself, the PostgreSQL adapter (`packages/postgres`), and every other project in the Cloudflare account.
+Cloudflare itself and the other projects in the account are outside the review scope. Use a dedicated PostgreSQL test database to validate the PostgreSQL adapter. Follow the [Hyperdrive rehearsal](../scripts/rehearsal/README.md) for deployment and verification.
 
 ## Test deployment
 
