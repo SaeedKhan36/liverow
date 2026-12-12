@@ -2,23 +2,18 @@
 
 In about 15 minutes you will have two browser windows that update each other, then add your own table. Everything runs on your computer. You need a Cloudflare account only for the last step.
 
-**You need** Node.js 22.13 or newer (`node --version`) and, until LiveRow is on npm, [Bun](https://bun.sh) to build its packages.
+**You need** Node.js 22.13 or newer (`node --version`).
 
 ## 1. Create the app
 
-Run this from a checkout of this repository. It builds the packages and makes a new app next to it, in `board`.
-
 ```sh
-bun install --frozen-lockfile
-mkdir ../board
-bun packages/cli/index.ts init --project ../board
-bun scripts/pack.ts ../board-packages ../board
-cd ../board
+mkdir board && cd board
+npx @liverow/cli init
 npm install
 npm run dev
 ```
 
-Once LiveRow is on npm, this becomes `npx @liverow/cli init`, then `npm install` and `npm run dev`.
+To try unreleased changes from a checkout of this repository instead, run `bun install --frozen-lockfile`, `mkdir ../board`, `bun packages/cli/index.ts init --project ../board` and `bun scripts/pack.ts ../board-packages ../board`, then `npm install` and `npm run dev` in `../board`. This needs [Bun](https://bun.sh).
 
 Wait for `Ready on http://localhost:8787`, and open that address in two windows side by side. Both say `Connection: live`. Add a task in one. It appears in the other without a refresh.
 
@@ -130,10 +125,10 @@ npm run check
 ```sh
 npm install react react-dom
 npm install -D @types/react @types/react-dom
-npm install ../board-packages/liverow-react-0.1.0-alpha.1.tgz
+npm install @liverow/react
 ```
 
-Once LiveRow is on npm, the last line becomes `npm install @liverow/react`. Use a `.tsx` file and `"jsx": "react-jsx"` in `tsconfig.json`, with `"include": ["*.ts", "*.tsx"]`. Then:
+From a checkout, install `../board-packages/liverow-react-0.1.0-alpha.1.tgz` instead. Use a `.tsx` file and `"jsx": "react-jsx"` in `tsconfig.json`, with `"include": ["*.ts", "*.tsx"]`. Then:
 
 ```tsx
 import { createLiveQueryHook } from "@liverow/react";

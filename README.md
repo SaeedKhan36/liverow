@@ -4,7 +4,7 @@
 
 When data changes in your database, every permitted screen shows it without a refresh. LiveRow runs in your own Cloudflare account, on Workers and Durable Objects, with D1 or any PostgreSQL 13+ database reachable from Hyperdrive. You bring your tables, SQL, login and permissions.
 
-**Alpha.** Not on npm yet. No independent security review and no production customers yet.
+**Alpha.** On npm as `0.1.0-alpha.1`. No independent security review and no production customers yet.
 
 ## What you get
 
@@ -18,7 +18,16 @@ When data changes in your database, every permitted screen shows it without a re
 
 ## Start
 
-You need Node.js 22.13 or newer. Follow [Add live data to an app](docs/integration.md).
+You need Node.js 22.13 or newer.
+
+```sh
+mkdir board && cd board
+npx @liverow/cli init
+npm install
+npm run dev
+```
+
+Then follow [Add live data to an app](docs/integration.md).
 
 ## Samples
 

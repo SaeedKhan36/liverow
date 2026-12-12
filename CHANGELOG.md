@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.1 (published 2026-12-13)
 
-Rename the PostgreSQL adapter to `@liverow/postgres` and its factory to `postgresStore`. The CLI checks server version and database privileges.
+First npm release, under the `alpha` tag. Create an app with `npx @liverow/cli init`.
 
-## 0.1.0-alpha.1 (not published)
+- The PostgreSQL adapter is `@liverow/postgres` and its factory is `postgresStore`. The CLI checks server version and database privileges.
+- Includes the fixes from the [maintainer security review](docs/evidence/2026-12-13-security-review.md), the opt-in operator diagnostics page and the Auth0 and Clerk examples.
 
 - The minute check reads a small index instead of every topic. Run `liverow generate` to get the new migration. The previous server works with it, and this server works before it is applied.
 - Optional `sweep: "after-writes"` lets an idle Neon database sleep.
