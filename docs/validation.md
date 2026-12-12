@@ -54,7 +54,7 @@ measurements, not Cloudflare capacity claims or multi-region results.
 | 1,000 | 3,000 | 204 ms | 13.535 s | 0 |
 | 3,000 | 9,000 | 348 ms | 37.320 s | 0 |
 
-The 3,000-viewer cloud timeout remains unexplained by these local results.
+The 3,000-viewer cloud timeout remains unexplained by these local results. Later hosted runs passed 3,000 viewers. The hosted stall at about 4,000 sockets was traced on 2026-12-14 to the generator's home network; see [the diagnosis](evidence/2026-12-14-hosted-capacity-stall.md).
 
 A subsequent run on a fresh local database with **eight** rooms completed
 5,000 viewers, 15,000 deliveries, 696 ms delivery p95, 64.237 seconds to reconnect

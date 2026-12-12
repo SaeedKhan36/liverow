@@ -8,12 +8,12 @@ A permitted viewer ends up with the right screen, no private data reaches anyone
 
 ## Where it stands
 
-On 2026-12-13, the [maintainer security review](evidence/2026-12-13-security-review.md) closed the findings it identified. A [hosted D1 rehearsal](evidence/2026-12-13-hosted-d1-recovery.md) restored a connected viewer and passed 3,000 viewers from one generator. The 5,000-viewer hosted run timed out during connection upgrades. Experience across multiple regions and independent release evidence remain open.
+On 2026-12-13, the [maintainer security review](evidence/2026-12-13-security-review.md) closed the findings it identified. A [hosted D1 rehearsal](evidence/2026-12-13-hosted-d1-recovery.md) restored a connected viewer and passed 3,000 viewers from one generator. The 5,000-viewer hosted run stalled at about 4,000 connections. On 2026-12-14 this was [traced to the generator's home network](evidence/2026-12-14-hosted-capacity-stall.md): new connections to every site, including GitHub, were being lost. Runs from datacenter generators in multiple regions and independent release evidence remain open.
 
 | Area | Evidence | Still missing |
 |---|---|---|
 | Correctness | Unit, browser, upgrade, live Cloudflare checks and local four-hour D1 and PostgreSQL soaks passed | Hosted PostgreSQL failure testing |
-| Load | 3,000 hosted viewers on one topic recovered after a transport drop | Diagnose the hosted 5,000-viewer upgrade timeout and repeat from multiple regions |
+| Load | 3,000 hosted viewers on one topic recovered after a transport drop | 5,000 hosted viewers from datacenter generators in multiple regions; the home-network stall is diagnosed |
 | Security | Tickets, origins, access checks and limits are tested | Independent review |
 | Databases | D1 and Neon through Hyperdrive; direct store tests on Supabase and RDS | Load and random-failure tests on PostgreSQL |
 | Adoption | Guide, compiled packages, cross-site and token login | A newcomer who finishes the guide alone |
@@ -32,7 +32,7 @@ On 2026-12-13, the [maintainer security review](evidence/2026-12-13-security-rev
 
 Measure before changing anything. Current limits to work on, largest first:
 
-1. **One room holds 1,200 viewers.** Done: `parts` splits a busy topic. 3,000 local viewers in 4 rooms reached 0.33 s p95 with no errors, and the random-failure test changes the number of rooms while running. On Cloudflare on 2026-11-25, with 4 rooms and one load computer, 1,500 viewers reached 0.47 s p95 and 2,000 reached 0.90 s, with no errors. A 3,000-viewer run timed out once and its cause is unknown. The load test now reports where it stops. Still to do: repeat 3,000 from more than one computer, then 5,000.
+1. **One room holds 1,200 viewers.** Done: `parts` splits a busy topic. 3,000 local viewers in 4 rooms reached 0.33 s p95 with no errors, and the random-failure test changes the number of rooms while running. On Cloudflare on 2026-11-25, with 4 rooms and one load computer, 1,500 viewers reached 0.47 s p95 and 2,000 reached 0.90 s, with no errors. A 3,000-viewer run timed out once and its cause is unknown. The load test now reports where it stops. Hosted 3,000 later passed. Hosted 5,000 from one home connection stalls at about 4,000 sockets because that network drops new connections ([diagnosis](evidence/2026-12-14-hosted-capacity-stall.md)). Still to do: 5,000 from datacenter generators.
 2. **Every change sends the full result to every viewer.** Done: unchanged results are confirmed without resending, and a result is encoded once for all its viewers. On the next load test, p95 at 1,000 viewers fell from 533 to 298 ms. Also done: only changed rows are sent when that is smaller. Still to do: repeat runs.
 3. **D1 rows written per save.** Cut from 15 to 10 for an edit of one row with one guard and one topic, including the acknowledgement. Next: make the debugging log optional once saves no longer depend on it.
 4. **Reconnecting 1,000 viewers took 10 to 17 seconds** from one computer. Repeat from several regions to separate network time from engine time.
