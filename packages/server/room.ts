@@ -41,6 +41,7 @@ async function digest(text: string) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes).slice(0, 16)));
 }
 const size = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+const maxRoomSockets = 1200;
 export function makeRoom<E extends Env>(
   app: App<E>,
 ): new (ctx: DurableObjectState, env: E) => DurableObject<E> {
@@ -147,7 +148,7 @@ export function makeRoom<E extends Env>(
           topic: (await this.ctx.storage.get<string | null>("backlog")) ?? null,
         });
       }
-      if (this.ctx.getWebSockets().length >= 1200)
+      if (this.ctx.getWebSockets().length >= maxRoomSockets)
         return new Response("busy", { status: 429 });
       const { user, topic, part } = JSON.parse(r.headers.get("X-Session")!);
       // Before accepting, so no change can be missed between the two.
@@ -156,9 +157,13 @@ export function makeRoom<E extends Env>(
         this.registered = true;
       }
       const tag = await digest(user.id);
+      if (user.expires <= Date.now())
+        return new Response("session expired", { status: 403 });
+      // Registration and hashing can overlap with other connections.
       if (
-        app.socketsPerUser &&
-        this.ctx.getWebSockets(tag).length >= app.socketsPerUser
+        this.ctx.getWebSockets().length >= maxRoomSockets ||
+        (app.socketsPerUser &&
+          this.ctx.getWebSockets(tag).length >= app.socketsPerUser)
       )
         return new Response("busy", { status: 429 });
       const [client, server] = Object.values(new WebSocketPair());

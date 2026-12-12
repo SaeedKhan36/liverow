@@ -107,8 +107,8 @@ export function storeFor<E extends Env>(app: App<E>, env: E): Store {
   if (!env.DB) throw Error("Configure a database binding or store adapter");
   return d1Store(env.DB);
 }
-const own = <T>(map: Record<string, T>, name: string) =>
-  Object.hasOwn(map, name) ? map[name] : undefined;
+const own = <T>(map: Record<string, T>, name: unknown) =>
+  typeof name === "string" && Object.hasOwn(map, name) ? map[name] : undefined;
 function parse<T>(schema: Schema<T>, value: unknown) {
   try {
     return schema.parse(value);
@@ -120,7 +120,10 @@ export function queryInfo(app: App<any>, name: string, raw: unknown) {
   const q = own(app.queries, name);
   if (!q) throw new Failure(400, "unknown_query");
   const args = parse(q.args, raw);
-  return { q, args, topic: q.topic(args) };
+  const topic = q.topic(args);
+  if (typeof topic !== "string" || !topic || topic.includes("\0"))
+    throw new Failure(400, "invalid_topic");
+  return { q, args, topic };
 }
 const deadline = (user: User, row?: Row) =>
   Math.min(user.expires, Number(row?.expires ?? user.expires));
@@ -510,6 +513,8 @@ export function engine<E extends Env>(app: App<E>) {
       const headers = new Headers({ "Cache-Control": "no-store" });
       if (app.origins?.length) headers.set("Vary", "Origin");
       if (other) {
+        // Only exact matches against the app's configured origins reach this branch.
+        // nosemgrep: javascript.express.security.cors-misconfiguration.cors-misconfiguration
         headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Access-Control-Allow-Credentials", "true");
       }
@@ -586,6 +591,7 @@ export function engine<E extends Env>(app: App<E>) {
         }
         const user = await app.authenticate(r, env);
         if (
+          typeof user.id !== "string" ||
           !user.id ||
           !Number.isFinite(user.expires) ||
           user.expires <= Date.now()
