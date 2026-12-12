@@ -32,6 +32,9 @@ const sizes = (process.argv[3] ?? "100x1,500x1,1000x1,1000x50")
       throw Error("Use at most 50 topics with at least one viewer per topic");
     return [viewers, topics];
   });
+const reconnectBatch = Number(process.env.LIVEROW_RECONNECT_BATCH ?? 100);
+if (!Number.isSafeInteger(reconnectBatch) || reconnectBatch < 1 || reconnectBatch > 100)
+  throw Error("LIVEROW_RECONNECT_BATCH must be a whole number from 1 to 100");
 const password = process.env.LIVEROW_EDITOR_PASSWORD;
 if (!password) throw Error("Set LIVEROW_EDITOR_PASSWORD for the test shop");
 const login = await request("/login", {
@@ -171,8 +174,16 @@ for (const [count, topics] of sizes) {
       codes.add(e.code);
       fail(`socket closed (code ${e.code})`);
     };
-    ws.onerror = () =>
-      fail(subscribedAt ? "socket error after upgrade" : "socket upgrade failed");
+    ws.onerror = (event) => {
+      const phase = subscribedAt ? "socket error after upgrade" : "socket upgrade failed";
+      const message = (event as ErrorEvent).message;
+      const detail = message
+        ?.replaceAll(ticket, "[ticket]")
+        .replace(/wss?:\/\/[^\s"'<>]+/g, "[worker]")
+        .replace(/\s+/g, " ")
+        .slice(0, 160);
+      fail(detail ? `${phase}: ${detail}` : phase);
+    };
     await until(
       "first result",
       () => clocks[i] >= 0 || !!socketFailure,
@@ -222,9 +233,15 @@ for (const [count, topics] of sizes) {
       if (!states.every((s) => s === (wave % 2 ? "received" : "shipped")))
         throw Error("Wrong screen after push");
     }
-    // Drop all connections, write while offline, and reconnect in concurrent bursts.
-    phase = "offline write";
+    // Close the previous sockets before measuring replacement connections.
+    phase = "disconnect";
+    const previous = [...sockets];
+    const disconnectStart = performance.now();
     disconnectAll();
+    const remaining = () => previous.filter((ws) => ws.readyState !== WebSocket.CLOSED).length;
+    await until("previous sockets to close", () => remaining() === 0, () => `${remaining()} still open`);
+    const disconnectMs = Math.round(performance.now() - disconnectStart);
+    phase = "offline write";
     const before = clocks.slice();
     await Promise.all(
       Array.from({ length: topics }, (_, n) =>
@@ -238,8 +255,8 @@ for (const [count, topics] of sizes) {
     clocks.fill(-1);
     const restart = performance.now();
     phase = "reconnect";
-    for (let i = 0; i < count; i += 100) {
-      await openBatch(i, 100, reconnect);
+    for (let i = 0; i < count; i += reconnectBatch) {
+      await openBatch(i, reconnectBatch, reconnect);
     }
     if (
       !states.every((s) => s === "received") ||
@@ -252,6 +269,8 @@ for (const [count, topics] of sizes) {
         viewers: count,
         topics,
         deliveries: delays.length,
+        disconnectMs,
+        reconnectBatch,
         reconnectMs,
         p95ms: p95(delays),
         initial: summary(initial),
@@ -266,6 +285,7 @@ for (const [count, topics] of sizes) {
       topics,
       initial: summary(initial),
       reconnect: summary(reconnect),
+      reconnectBatch,
       deliveredThisWave: seen.size,
       closed,
       closeCodes: [...codes],
