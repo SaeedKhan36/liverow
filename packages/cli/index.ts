@@ -122,6 +122,15 @@ function wranglerCommand(): [string, string[]] {
   }
 }
 const [wranglerBin, wranglerArgs] = wranglerCommand();
+function d1Target() {
+  const bindings = config.d1_databases?.filter(
+    (database: { binding: string }) => database.binding === "DB",
+  );
+  if (bindings?.length !== 1)
+    throw Error("Configure exactly one D1 database with the DB binding");
+  const { database_name: name, database_id: id } = bindings[0];
+  return name && id ? `${name} (${id})` : (name ?? id ?? `${config.name}:DB`);
+}
 function wrangler(argv: string[], capture = false) {
   const proc = spawnSync(wranglerBin, [...wranglerArgs, ...argv], {
     stdio: ["inherit", capture ? "pipe" : "inherit", "inherit"],
@@ -247,13 +256,15 @@ else if (command === "check") {
   if (changes(result[0].results).length)
     throw Error("Installed triggers differ from topic rules");
 } else if (command === "status" || command === "restore") {
+  const target = d1Target();
   const { status, restore } = await import("./operate");
   const run = (argv: string[]) =>
     wrangler([...argv, "--config", configFile], true);
   if (command === "status")
     process.exitCode = status(run, args.includes("--remote"));
-  else await restore(run, args, config.d1_databases[0].database_name);
+  else await restore(run, args, target);
 } else if (command === "deploy") {
+  const target = d1Target();
   if (delta.length || needsMeta)
     throw Error("Generate and commit current migrations before deployment");
   if (
@@ -302,7 +313,7 @@ else if (command === "check") {
     "Worker",
     config.name,
     "database",
-    config.d1_databases[0].database_name,
+    target,
     "pending migrations",
     pending,
   );

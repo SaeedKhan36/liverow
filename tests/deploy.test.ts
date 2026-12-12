@@ -18,6 +18,15 @@ test("deployment checks and confirmation precede remote writes; failed deploy le
     filter: (p) => !p.endsWith(".wrangler") && !p.endsWith(".dev.vars"),
   });
   cpSync(resolve("examples/shared"), join(dir, "shared"), { recursive: true });
+  const configPath = join(project, "wrangler.json");
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  const primary = config.d1_databases[0];
+  config.d1_databases.unshift({
+    binding: "OTHER",
+    database_name: "unrelated-db",
+    database_id: crypto.randomUUID(),
+  });
+  writeFileSync(configPath, JSON.stringify(config));
   writeFileSync(
     join(dir, "wrangler"),
     `#!/usr/bin/env bun
@@ -66,7 +75,9 @@ else if(args[0]==='deploy'&&!args.includes('--dry-run'))process.exit(1)
       /Remote triggers differ/,
     );
     expect(calls().some((args) => args.includes("apply"))).toBe(false);
-    deploy(["--plan"]);
+    const plan = String(deploy(["--plan"]));
+    expect(plan).toContain(primary.database_name + " (" + primary.database_id + ")");
+    expect(plan).not.toContain("unrelated-db");
     expect(calls().some((args) => args.includes("apply"))).toBe(false);
     expect(() => deploy(["--yes"])).toThrow(/Wrangler failed/);
     expect(calls().at(-2)).toContain("apply");
@@ -86,6 +97,8 @@ else if(args[0]==='deploy'&&!args.includes('--dry-run'))process.exit(1)
     const out = String(
       cli("restore", ["--timestamp", "2026-01-01T00:00:00Z", "--yes"]),
     );
+    expect(out).toContain(primary.database_name + " (" + primary.database_id + ")");
+    expect(out).not.toContain("unrelated-db");
     expect(out).toContain("liverow restore --bookmark now");
     expect(changed(from)).toEqual(["then", "reset"]);
     from = calls().length;
