@@ -15,6 +15,7 @@ export type Env = {
   // Still accepted while a rotation rolls out. Remove it after two minutes.
   SYNC_SECRET_PREVIOUS?: string;
   SYNC_METRICS?: string;
+  SYNC_DEBUG_ERRORS?: string;
   SYNC_RATE_LIMIT?: {
     limit(input: { key: string }): Promise<{ success: boolean }>;
   };
@@ -313,6 +314,12 @@ async function sweeper(
   return (await res.json()) as { at: number | null };
 }
 // One JSON line per failure, so log alerts can match on the event name.
+const failureMessages: Record<FailureEvent["event"], string> = {
+  "sync.notify_failed": "Could not notify viewers after a save",
+  "sync.sweep_failed": "Could not complete a recovery sweep",
+  "sync.read_failed": "Could not refresh a live query",
+  "sync.request_failed": "Could not complete a sync request",
+};
 export function report<E extends Env>(
   app: App<E>,
   env: E,
@@ -321,12 +328,16 @@ export function report<E extends Env>(
   error: unknown,
   detail: { topic?: string; path?: string } = {},
 ) {
+  const message = failureMessages[event];
   console.error(
     JSON.stringify({
       event,
       ...detail,
-      error:
-        error instanceof Error ? (error.stack ?? error.message) : String(error),
+      error: message,
+      ...(env.SYNC_DEBUG_ERRORS === "1" && {
+        diagnostic:
+          error instanceof Error ? (error.stack ?? error.message) : String(error),
+      }),
     }),
   );
   if (!app.onFailure) return;
@@ -341,12 +352,14 @@ export function report<E extends Env>(
   const failure: FailureEvent = {
     event,
     ...detail,
-    error: error instanceof Error ? error.message : String(error),
+    error: message,
     suppressed: last?.suppressed ?? 0,
   };
   // A broken alert must not break the app.
   wait(
-    (async () => app.onFailure!(failure, env))().catch((e) => console.error(e)),
+    (async () => app.onFailure!(failure, env))().catch(() =>
+      console.error(JSON.stringify({ event: "sync.alert_failed", source: event })),
+    ),
   );
 }
 const alerts = new WeakMap<

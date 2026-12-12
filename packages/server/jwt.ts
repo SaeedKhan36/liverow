@@ -86,8 +86,8 @@ export function jwtClaims(options: JwtOptions) {
           if (!Array.isArray(next)) throw Error("No keys in reply");
           cached = next;
           loaded = Date.now();
-        } catch (error) {
-          console.error(error);
+        } catch {
+          console.error(JSON.stringify({ event: "sync.login_keys_refresh_failed" }));
         }
       }
       if (!cached.length || Date.now() - loaded > maxKeyAge)

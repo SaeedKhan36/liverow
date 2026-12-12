@@ -397,7 +397,11 @@ test("failures raise one alert a minute, and a broken alert breaks nothing", asy
     (a) => a.event === "sync.request_failed",
   );
   expect(requests).toHaveLength(1);
-  expect(requests[0]).toMatchObject({ path: "/sync/mutate", suppressed: 0 });
+  expect(requests[0]).toMatchObject({
+    path: "/sync/mutate",
+    error: "Could not complete a sync request",
+    suppressed: 0,
+  });
   // Refusals are normal and raise nothing.
   const before = (await alerts()).length;
   await post("read", { name: "team", args: { team: "A" } }, "bob");

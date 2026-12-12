@@ -39,7 +39,7 @@ For email with no mail server, use a free [healthchecks.io](https://healthchecks
 
 A newly created Cron Trigger took about 8 minutes to run for the first time (measured 2026-11-26). Until then nothing repairs a lost notification, so wait 15 minutes after a first deploy before relying on the minute check. An unchanged redeploy kept the existing schedule.
 
-Also alert when the schedule has not run for five minutes. Error text can contain SQL, and topics can contain encoded IDs, so restrict who can read the logs. Investigate a stale view using the following queries.
+Also alert when the schedule has not run for five minutes. Failure logs and alerts use fixed messages. Set `SYNC_DEBUG_ERRORS=1` temporarily if an operator needs exception details in Worker logs. Diagnostics can contain SQL or application data, and topic names can contain encoded IDs. Restrict access to the logs and remove the setting after investigating. Investigate a stale view using the following queries.
 
 ```sql
 SELECT topic, version, acked FROM _sync_topic WHERE version > acked ORDER BY topic LIMIT 100;
