@@ -8,7 +8,7 @@ import {
 import { topicKey } from "@liverow/core";
 import { z } from "zod";
 import rules from "./sync.config";
-import { authenticate, login, sign, type DemoEnv } from "../shared/session";
+import { authenticate, login, sign, verifySignature, type DemoEnv } from "../shared/session";
 type CourseEnv = DemoEnv & { VIDEOS: R2Bucket };
 const app: App<CourseEnv> = {
   rules,
@@ -171,11 +171,11 @@ export default {
         { headers: { "Cache-Control": "no-store" } },
       );
     }
+    const until = url.searchParams.get("until");
     if (
       action !== "media" ||
-      Number(url.searchParams.get("until")) <= Date.now() ||
-      url.searchParams.get("sig") !==
-        (await sign(e.SYNC_SECRET, id + ":" + url.searchParams.get("until")))
+      !(Number(until) > Date.now()) ||
+      !(await verifySignature(e.SYNC_SECRET, id + ":" + until, url.searchParams.get("sig")))
     )
       return new Response("Expired", { status: 403 });
     const asset = await e.VIDEOS.get(id);

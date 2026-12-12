@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { metadata, triggers } from "../packages/d1";
+import { login, type DemoEnv } from "../examples/shared/session";
 import rules from "./fixtures/soak.rules";
 
 const secret = crypto.randomUUID(),
@@ -30,6 +31,17 @@ const valid = (over: object = {}) => ({
   origin: base,
   until: Date.now() + 60000,
   ...over,
+});
+test("demo login checks the configured limiter and bounds password bodies", async () => {
+  const origin = "https://app.example";
+  const request = (body: string) =>
+    new Request(origin + "/login", { method: "POST", headers: { Origin: origin }, body });
+  const limit = vi.fn(async () => ({ success: false }));
+  const env = { SYNC_RATE_LIMIT: { limit } } as unknown as DemoEnv;
+  expect((await login(request("demo"), env)).status).toBe(429);
+  expect(limit).toHaveBeenCalledWith({ key: "local" });
+  limit.mockResolvedValue({ success: true });
+  expect((await login(request("x".repeat(4097)), env)).status).toBe(413);
 });
 const post = (path: string, body: unknown, user = "", headers = {}) =>
   mf.dispatchFetch(base + "/sync/" + path, {
