@@ -23,3 +23,10 @@ result. The Worker and trigger were newly deployed for the rehearsal.
   client-side close verification enabled, 1,688 of the 3,000 sockets were
   still closing when the 30-second disconnect deadline expired. This run
   stopped before issuing reconnects.
+- On `d332cab`, an abrupt network-disconnect rehearsal with reconnect batches
+  of 40 delivered 9,000 of 9,000 updates to 3,000 viewers across four rooms.
+  All viewers reconnected and saw the offline write in 52.971 seconds. Update
+  delivery p95 was 1.118 seconds and the run reported zero errors.
+- On the same revision, the 5,000-viewer run used eight rooms and reached
+  3,838 initial subscriptions. A WebSocket upgrade timed out before the update
+  waves. The cause remains open. Repeat with generators in multiple regions.
