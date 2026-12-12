@@ -81,6 +81,16 @@ test("accepts real tokens and ends the session with the token", async () => {
   const many = await token(claims({ aud: ["other", audience] }));
   expect((await ask(login, "bearer " + many)).id).toBe("user-1");
 });
+test("a provider can restrict a key to operations other than verification", async () => {
+  const restricted = jwtLogin({
+    issuer,
+    audience,
+    keys: { keys: [{ ...pairs.r1.jwk, use: undefined, key_ops: ["encrypt"] }] },
+  });
+  const signed = "Bearer " + (await token(claims()));
+  await expect(ask(restricted, signed)).rejects.toMatchObject({ status: 401 });
+  await expect(ask(login, signed)).resolves.toMatchObject({ id: "user-1" });
+});
 test("refuses expired, early, foreign, unsigned and altered tokens", async () => {
   const good = await token(claims());
   const [head, body, sig] = good.split(".");
@@ -150,7 +160,7 @@ test("visitors without a token are refused, or become the guest", async () => {
     keys: { keys: [pairs.r1.jwk] },
     cookie: "session",
   });
-  const value = `x=1; session=${await token(claims())}`;
+  const value = `x=1;session=${await token(claims())}`;
   expect((await ask(cookie, value, "Cookie")).id).toBe("user-1");
   await expect(
     ask(cookie, "my" + value.slice(5), "Cookie"),
@@ -190,6 +200,8 @@ test("follows key rotation without being made to fetch on every bad token", asyn
   for (let i = 0; i < 10; i++)
     expect((await ask(remote, e1)).id).toBe("user-1");
   expect(load.mock.calls.length).toBeLessThanOrEqual(calls + 1);
+  vi.setSystemTime(Date.now() + 3600000);
+  await expect(ask(remote, e1)).rejects.toThrow("unavailable");
   // Without any keys it is a server problem, not a refused login.
   const down = jwtLogin({ issuer, audience, keys: "https://login.example/d" });
   await expect(ask(down, r1)).rejects.toThrow("unavailable");
