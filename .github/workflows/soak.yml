@@ -46,7 +46,7 @@ jobs:
         run: |
           set -o pipefail
           bun run test tests/soak.test.ts -t '${{ matrix.database }} viewers' 2>&1 | tee -a soak.txt
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: soak-${{ matrix.database }}-${{ github.run_id }}
