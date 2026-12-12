@@ -64,13 +64,14 @@ function p95(samples: number[]) {
   const sorted = [...samples].sort((a, b) => a - b);
   return sorted.length ? Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1]) : null;
 }
+type LoadSocket = WebSocket & { terminate(): void };
 const connectionTimings = () => ({
   ticket: [] as number[],
   upgrade: [] as number[],
   firstResult: [] as number[],
 });
 for (const [count, topics] of sizes) {
-  const sockets = new Set<WebSocket>(),
+  const sockets = new Set<LoadSocket>(),
     delays: number[] = [],
     errors: string[] = [];
   const clocks = new Array<number>(count).fill(-1),
@@ -89,7 +90,7 @@ for (const [count, topics] of sizes) {
   const disconnectAll = () => {
     for (const ws of sockets) {
       sockets.delete(ws);
-      ws.close(1000);
+      ws.terminate();
     }
   };
   const assertHealthy = () => {
@@ -113,7 +114,7 @@ for (const [count, topics] of sizes) {
     const ws = new WebSocket(url.href, {
       protocols: [ticket],
       headers: { Origin: base.origin },
-    } as unknown as string[]);
+    } as unknown as string[]) as LoadSocket;
     sockets.add(ws);
     ws.onopen = () => {
       if (!sockets.has(ws)) return;
@@ -233,7 +234,7 @@ for (const [count, topics] of sizes) {
       if (!states.every((s) => s === (wave % 2 ? "received" : "shipped")))
         throw Error("Wrong screen after push");
     }
-    // Close the previous sockets before measuring replacement connections.
+    // Simulate a transport loss and wait for the old client sockets to leave.
     phase = "disconnect";
     const previous = [...sockets];
     const disconnectStart = performance.now();
