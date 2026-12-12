@@ -1,0 +1,12 @@
+{
+  "name": "liverow-postgres-rehearsal",
+  "main": "postgres-worker.ts",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "REPLACE_WITH_TEST_HYPERDRIVE_ID" }],
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "SyncRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyncRoom"] }],
+  "triggers": { "crons": ["* * * * *"] }
+}
