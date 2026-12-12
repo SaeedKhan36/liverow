@@ -22,10 +22,11 @@ You need Node.js 22.13 or newer. Follow [Add live data to an app](docs/integrati
 
 ## Samples
 
-All three use the same engine packages. They need Bun.
+All four use the same engine packages. They need Bun.
 
 | Sample | Shows | Run |
 |---|---|---|
+| [Board](examples/board) | Two people, live drag and drop, raw SQL edits, made for a demo video | `cd examples/board && bun run dev` |
 | [Courses](examples/courses) | Roles, video upload to R2, drafts | `cd examples/courses && bun run dev` |
 | [Shop](examples/shop) | Public and private data, a busy topic split across rooms | `cd examples/shop && bun run dev` |
 | [Chat](examples/chat) | Token login, live pages, instant sends | `cd examples/chat && bun run dev` |
