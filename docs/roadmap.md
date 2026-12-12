@@ -8,6 +8,8 @@ A permitted viewer ends up with the right screen, no private data reaches anyone
 
 ## Where it stands
 
+On 2026-12-13, the [maintainer security review](evidence/2026-12-13-security-review.md) closed the findings it identified. A [hosted D1 rehearsal](evidence/2026-12-13-hosted-d1-recovery.md) restored a connected viewer and passed 3,000 viewers from one generator. The 5,000-viewer hosted run timed out during connection upgrades. Experience across multiple regions and independent release evidence remain open.
+
 | Area | Evidence | Still missing |
 |---|---|---|
 | Correctness | Unit, browser, upgrade, random-failure and live Cloudflare checks pass | A soak of several hours in one run, and the same test against PostgreSQL |

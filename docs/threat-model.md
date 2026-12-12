@@ -67,4 +67,6 @@ every change ─▶ room re-runs access SQL and the data SQL in one database rea
 
 - 71 engine tests, 11 browser tests, 10 test-app browser tests and two load tests pass (2026-11-26 and 27).
 - Dependency audit: no known vulnerabilities in 223 engine packages and the test app.
-- Static analysis: not run yet. No scanner could be installed on the development machine.
+- The [December 13 security review](evidence/2026-12-13-security-review.md)
+  records the static scans, dependency audit, and maintainer fixes. The
+  independent review remains open.
