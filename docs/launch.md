@@ -40,7 +40,7 @@ Start with internal tools, not customer data. Agree on what counts as a correctn
 - [ ] Name checked: npm organisation, domain, trademark search
 - [ ] Separate Cloudflare and GitHub accounts for the product
 - [ ] Two-factor login on npm and GitHub, `main` protected, publishing only from CI
-- [ ] Repository public and private vulnerability reporting enabled on the same day
+- [x] Repository public and private vulnerability reporting enabled on the same day (2026-12-13)
 - [ ] Support window and response time written down, and realistic for one person
 
 ## 5. Numbers to watch

@@ -19,7 +19,7 @@ A sync engine on Cloudflare Workers and Durable Objects with D1 or PostgreSQL th
 | CLI that deploys and restores | `packages/cli/index.ts`, `packages/cli/operate.ts` |
 | A real app built on it | `liverow-realtest/app`: login, permissions, file upload and download |
 
-The repositories are private. The owner gives the reviewer read access to `liverow` and `liverow-realtest`.
+`liverow` is public. `liverow-realtest` is private, and the owner gives the reviewer read access to it.
 
 Cloudflare itself and the other projects in the account are outside the review scope. Use a dedicated PostgreSQL test database to validate the PostgreSQL adapter. Follow the [Hyperdrive rehearsal](../scripts/rehearsal/README.md) for deployment and verification.
 

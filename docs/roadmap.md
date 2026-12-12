@@ -52,7 +52,7 @@ Done: the CLI runs on plain Node.js and npm.
 
 1. Confirm the name is usable: domain and trademark search. Done for npm: the `liverow` organisation was created on 2026-12-13 and all seven packages were published there as `0.1.0-alpha.1` under the `alpha` tag. npm also points `latest` at it, because it is the first version.
 2. Two outside apps run it for two weeks without a correctness bug.
-3. Make the repository public, enable private vulnerability reporting, protect `main`, publish with provenance from CI, and require two-factor login on npm. The alpha was published from a maintainer machine with a short-lived token, without provenance.
+3. Done on 2026-12-13: the repository is public with its history redacted, private vulnerability reporting and Dependabot alerts are on, and `main` cannot be force-pushed or deleted. Still to do: publish with provenance from CI and require two-factor login on npm. The alpha was published from a maintainer machine with a short-lived token, without provenance.
 4. State a support window and freeze protocol 1 for 1.0.
 
 ## Business choices
