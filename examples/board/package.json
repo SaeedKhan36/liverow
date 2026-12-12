@@ -1,0 +1,18 @@
+{
+  "name": "example-board",
+  "private": true,
+  "dependencies": {
+    "@liverow/client": "workspace:*",
+    "@liverow/core": "workspace:*",
+    "@liverow/d1": "workspace:*",
+    "@liverow/react": "workspace:*",
+    "@liverow/server": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "dev": "bun dev.ts && bun ../../packages/cli/index.ts dev",
+    "sql": "bun sql.ts"
+  }
+}
