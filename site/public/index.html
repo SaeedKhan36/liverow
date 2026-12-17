@@ -54,7 +54,7 @@
   color:var(--text);color-scheme:dark;
 }
 *{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%;scroll-padding-top:5rem}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:6rem}
 body{margin:0;background:var(--bg);color:var(--text);font:400 17px/1.6 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:clip}
 a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px}
 :focus-visible{outline:2px solid var(--ava);outline-offset:3px;border-radius:4px}
@@ -66,14 +66,14 @@ code,pre{font-family:var(--mono)}
 /* Navigation */
 .nav{position:sticky;top:0;z-index:20;border-bottom:1px solid transparent;transition:background-color .3s,border-color .3s}
 .nav.solid{background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-color:var(--line)}
-.nav .wrap{display:flex;align-items:center;gap:2rem;height:64px}
-.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;font-size:1.1rem;letter-spacing:-.02em;text-decoration:none;margin-right:auto}
-.brand img{width:26px;height:26px}
-.nav nav{display:flex;align-items:center;gap:1.75rem;font-size:.95rem;color:var(--muted)}
+.nav .wrap{display:flex;align-items:center;gap:2rem;height:76px}
+.brand{display:flex;align-items:center;gap:.65rem;font-weight:700;font-size:1.2rem;letter-spacing:-.02em;text-decoration:none;margin-right:auto}
+.brand img{width:30px;height:30px}
+.nav nav{display:flex;align-items:center;gap:2rem;font-size:1rem;font-weight:500;color:var(--muted)}
 .nav nav a{text-decoration:none;transition:color .2s}
 .nav nav a:hover{color:var(--text)}
 .alpha{font-weight:500;font-size:.75rem;color:var(--muted);border:1px solid var(--line-2);border-radius:99px;padding:.05rem .5rem;margin-left:.2rem;letter-spacing:0}
-.progress{position:absolute;left:0;bottom:-1px;height:2px;width:100%;transform-origin:0 50%;transform:scaleX(var(--read,0));background:var(--text);opacity:.6}
+.progress{position:absolute;left:0;bottom:-2px;height:4px;width:100%;transform-origin:0 50%;transform:scaleX(var(--read,0));background:linear-gradient(90deg,var(--ava),var(--ben));border-radius:0 4px 4px 0}
 
 /* Buttons */
 .btn{display:inline-flex;align-items:center;gap:.55rem;font:500 .95rem var(--sans);line-height:1;padding:.8rem 1.15rem;border-radius:8px;border:1px solid var(--line-2);background:transparent;color:var(--text);text-decoration:none;cursor:pointer;transition:background-color .2s,border-color .2s,transform .15s}
@@ -93,7 +93,7 @@ code,pre{font-family:var(--mono)}
 /* Ledger rules behind the headline, because the product is about rows. They drift slower than the page. */
 .hero::before{content:"";position:absolute;inset:0 0 35%;z-index:-1;background:repeating-linear-gradient(to bottom,transparent 0 55px,var(--line) 55px 56px);background-position:0 var(--drift,0px);mask:linear-gradient(#000 40%,transparent);-webkit-mask:linear-gradient(#000 40%,transparent)}
 .hero-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:2rem clamp(2rem,5vw,5rem);align-items:end}
-.hero h1{font-weight:700;font-size:clamp(3rem,8vw,7.2rem);line-height:.94;letter-spacing:-.045em;margin:0;transform:translateY(calc(var(--lift,0) * -48px))}
+.hero h1{font-weight:700;font-size:clamp(3rem,8vw,7.2rem);line-height:.94;letter-spacing:-.045em;margin:0;transform-origin:0 100%;transform:translateY(calc(var(--lift,0) * -60px)) scale(calc(1 - var(--lift,0) * .06));opacity:calc(1 - var(--lift,0) * .55)}
 .hero h1 .ln{display:block;overflow:hidden;padding-bottom:.06em}
 .hero h1 .ln>span{display:block;transform:translateY(105%);animation:line 1s var(--ease) forwards}
 .hero h1 .ln+.ln>span{animation-delay:.09s}
@@ -107,7 +107,7 @@ code,pre{font-family:var(--mono)}
 
 /* The demo window: straightens and grows as it reaches the middle of the screen. */
 .stage{margin-top:clamp(2.75rem,5vw,4rem);perspective:2000px}
-.window{--tilt:1;border:1px solid rgba(0,0,0,.5);border-radius:calc(10px + var(--tilt) * 10px);background:var(--panel);overflow:hidden;transform-origin:50% 0;transform:rotateX(calc(var(--tilt) * 14deg)) scale(calc(1 - var(--tilt) * .09));box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 calc(20px + var(--tilt) * 40px) calc(60px + var(--tilt) * 60px) -30px rgba(10,30,24,.55);will-change:transform}
+.window{--tilt:1;border:1px solid rgba(0,0,0,.5);border-radius:calc(10px + var(--tilt) * 10px);background:var(--panel);overflow:hidden;transform-origin:50% 0;transform:rotateX(calc(var(--tilt) * 22deg)) scale(calc(1 - var(--tilt) * .16)) translateY(calc(var(--tilt) * -20px));box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 calc(20px + var(--tilt) * 40px) calc(60px + var(--tilt) * 60px) -30px rgba(10,30,24,.55);will-change:transform}
 .bar{display:flex;align-items:center;gap:1rem;padding:.65rem 1rem;border-bottom:1px solid var(--line);font-size:.85rem;color:var(--muted)}
 .lights{display:flex;gap:6px}.lights i{width:11px;height:11px;border-radius:50%;background:#2A302D}
 .bar .url{font:400 .8rem var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.3rem .8rem;margin-inline:auto;color:var(--muted)}
@@ -202,10 +202,6 @@ h2{font-weight:700;font-size:clamp(2.2rem,4.6vw,3.9rem);line-height:1;letter-spa
 
 /* Code */
 .code{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:clamp(2rem,5vw,5rem);align-items:start}
-.points{list-style:none;padding:0;margin:2.25rem 0 0;display:grid;gap:0;border-top:1px solid var(--line-2)}
-.points li{padding:1.1rem 0;border-bottom:1px solid var(--line-2)}
-.points b{display:block;font-weight:600;margin-bottom:.15rem}
-.points span{color:var(--muted);font-size:.97rem}
 .editor{border-radius:12px;background:var(--panel);overflow:hidden;box-shadow:0 40px 80px -40px rgba(10,30,24,.6);transform:translateY(calc((1 - var(--p,1)) * 90px)) rotate(calc((1 - var(--p,1)) * 1.5deg));transform-origin:0 100%}
 .tabs{display:flex;border-bottom:1px solid var(--line);background:var(--bg);overflow-x:auto}
 .tabs button{font:400 .85rem var(--mono);color:var(--muted);background:none;border:0;border-right:1px solid var(--line);padding:.85rem 1.1rem;cursor:pointer;white-space:nowrap;position:relative}
@@ -215,17 +211,6 @@ h2{font-weight:700;font-size:clamp(2.2rem,4.6vw,3.9rem);line-height:1;letter-spa
 .editor pre[hidden]{display:none}
 .k{color:#C4B5FD}.s{color:#FDBA74}.c{color:var(--faint)}.f{color:#93D5F5}.y{color:#7CE0B5}
 
-/* Results, set as a table whose rows update as they reach the middle of the screen. */
-.results{margin-top:3.25rem;border-top:2px solid var(--text)}
-.results .row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem 2rem;align-items:baseline;padding:1.5rem .25rem;border-bottom:1px solid var(--line-2);position:relative}
-.results .row::before{content:"";position:absolute;inset:0;background:var(--live);opacity:0;pointer-events:none}
-.results .row.hit::before{animation:flash 1.6s var(--ease)}
-@keyframes flash{0%{opacity:0}12%{opacity:.16}100%{opacity:0}}
-.results .what{font-weight:600;font-size:1.12rem;letter-spacing:-.01em}
-.results .what small{display:block;font-weight:400;color:var(--muted);font-size:.95rem;margin-top:.2rem;max-width:40rem}
-.results .num{font-weight:700;font-size:clamp(1.9rem,3.6vw,3rem);letter-spacing:-.04em;line-height:1;text-align:right;white-space:nowrap}
-.results .num small{display:block;font-weight:400;font-size:.85rem;letter-spacing:0;color:var(--muted);margin-top:.35rem}
-.results-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem;color:var(--muted);font-size:.95rem;margin-top:1.25rem}
 
 /* Status */
 .status-grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(2rem,5vw,5rem);margin-top:3rem}
@@ -246,12 +231,65 @@ h2{font-weight:700;font-size:clamp(2.2rem,4.6vw,3.9rem);line-height:1;letter-spa
 .terminal{border-radius:12px;background:var(--panel);overflow:hidden;box-shadow:0 40px 80px -40px rgba(0,0,0,.6)}
 .terminal pre{margin:0;padding:1.4rem 1.5rem;font-size:.92rem;line-height:1.95;overflow-x:auto}
 .start .ctas{margin-top:2rem}
-footer{padding-block:3rem;color:var(--faint);font-size:.95rem;border-top:1px solid var(--line)}
+footer{padding-block:3rem 0;overflow:hidden;color:var(--faint);font-size:.95rem;border-top:1px solid var(--line)}
 footer .wrap{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:center}
 footer .brand{color:var(--text)}
 footer ul{list-style:none;display:flex;flex-wrap:wrap;gap:.5rem 1.75rem;margin:0;padding:0}
 footer a{text-decoration:none;color:var(--muted)}
 footer a:hover{color:var(--text)}
+
+/* Section headings rise word by word as they scroll in. */
+.h-split .wm{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.1em;margin-bottom:-.1em}
+.h-split .wm>span{display:inline-block;transform:translateY(calc((1 - var(--q,1)) * 110%))}
+
+/* A band of change-log lines that slide past in opposite directions. */
+.band{margin-top:clamp(4rem,8vw,6.5rem);display:grid;gap:1.1rem;overflow:hidden;mask:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);-webkit-mask:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.band-line{display:flex;gap:3.5rem;width:max-content;font:400 clamp(1.05rem,2vw,1.6rem)/1.2 var(--mono);color:var(--faint);white-space:nowrap;transform:translateX(var(--x,0))}
+.band-line span{display:inline-flex;gap:.9rem}
+.band-line b{font-weight:500;color:var(--text)}
+.band-line i{font-style:normal}
+.band-line .ok{color:var(--live)}.band-line .no{color:var(--bad)}
+
+/* Code walkthrough: the editor stays put while the steps scroll past. */
+.walk{list-style:none;margin:2.5rem 0 0;padding:0;counter-reset:walk}
+.walk li{counter-increment:walk;min-height:44vh;display:flex;flex-direction:column;justify-content:center;padding:1.5rem 0 1.5rem 3.25rem;position:relative;border-top:1px solid var(--line-2);transition:opacity .4s}
+.walk li::before{content:counter(walk);position:absolute;left:0;top:50%;translate:0 -50%;width:2.1rem;height:2.1rem;border-radius:50%;display:grid;place-items:center;font-weight:600;font-size:.95rem;border:1.5px solid var(--line-2);transition:background-color .3s,color .3s,border-color .3s}
+.walk li.on::before{background:var(--text);color:var(--bg);border-color:var(--text)}
+.walk li:not(.on){opacity:.4}
+.walk b{display:block;font-weight:700;font-size:1.3rem;letter-spacing:-.02em;margin-bottom:.35rem}
+.walk span{color:var(--muted);max-width:28rem}
+.editor-col{position:sticky;top:calc(50vh - 13.5rem);align-self:start}
+.editor .ln{display:block;min-height:1lh;margin-inline:-1.5rem;padding-inline:calc(1.5rem - 3px) 1.5rem;border-left:3px solid transparent;transition:background-color .4s,border-color .4s,opacity .4s}
+.editor pre.focus .ln{opacity:.38}
+.editor pre.focus .ln.hl{opacity:1;background:rgba(124,224,181,.08);border-left-color:var(--mint)}
+
+/* Results: pinned, sliding sideways as you scroll down. Without the pin they sit in a grid. */
+#tested{padding-block:0}
+.pin-view{padding-block:clamp(5rem,11vw,9rem)}
+.track{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:2.5rem 2rem;max-width:var(--wide);margin:3rem auto 0;padding-inline:clamp(18px,4vw,44px)}
+.result{position:relative;border-top:2px solid var(--text);padding-top:1.4rem}
+.result::before{content:"";position:absolute;inset:-2px -1rem -1rem;background:var(--live);opacity:0;border-radius:6px;pointer-events:none}
+.result.hit::before{animation:flash 1.6s var(--ease)}
+@keyframes flash{0%{opacity:0}12%{opacity:.16}100%{opacity:0}}
+.result .num{font-weight:700;font-size:clamp(3.2rem,6.5vw,5.75rem);letter-spacing:-.05em;line-height:.95;white-space:nowrap}
+.result .unit{display:block;color:var(--muted);font-size:.95rem;margin:.4rem 0 1.5rem}
+.result h3{font-weight:700;font-size:1.15rem;letter-spacing:-.01em;margin:0 0 .35rem;line-height:1.3}
+.result p{color:var(--muted);font-size:.97rem;margin:0}
+.pin-foot{display:flex;align-items:center;gap:1.5rem;margin-top:2.5rem;color:var(--muted);font-size:.95rem}
+.meter{flex:1;height:2px;background:var(--line-2);display:none}
+.meter i{display:block;height:100%;background:var(--text);transform-origin:0 50%;transform:scaleX(var(--p,0))}
+.pin.on .pin-view{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;justify-content:center;overflow:hidden;padding-block:5.5rem 2rem}
+.pin.on .track{display:flex;gap:clamp(2rem,4vw,4rem);max-width:none;width:max-content;margin-inline:0;padding-inline:max(clamp(18px,4vw,44px),calc((100vw - var(--wide)) / 2 + 44px));transform:translateX(var(--x,0))}
+.pin.on .result{width:clamp(19rem,30vw,26rem);flex:none}
+.pin.on .meter{display:block}
+.pin.on .pin-view>.wrap{width:100%}
+
+/* The terminal types its commands as it scrolls in. */
+.terminal .tl{display:inline-block;clip-path:inset(-2px calc((1 - var(--t,1)) * 100%) -2px 0)}
+
+/* A wordmark that rises out of the footer. */
+.mark{overflow:hidden;padding-inline:clamp(18px,4vw,44px);max-width:var(--wide);margin:2rem auto 0}
+.mark span{display:block;font-weight:700;font-size:clamp(5rem,21vw,19rem);letter-spacing:-.065em;line-height:.84;padding-top:.04em;color:color-mix(in srgb,var(--text) 14%,var(--bg));transform:translateY(calc((1 - var(--p,1)) * 75%))}
 
 @media (max-width:900px){
   .nav nav .wide{display:none}
@@ -264,7 +302,11 @@ footer a:hover{color:var(--text)}
   .sticky{top:72px;height:44vh;z-index:2;order:-1}
   .step{min-height:62vh;padding:1.25rem 0 1.25rem 1.5rem}
   .step:first-child{margin-top:2rem}
-  .code,.status-grid,.start-grid{grid-template-columns:1fr}
+  .code,.status-grid,.start-grid{grid-template-columns:minmax(0,1fr)}
+  .editor-col{position:static}
+  .walk li{min-height:0}
+  .walk li:not(.on){opacity:1}
+  .nav .wrap{height:64px}
   .results .row{grid-template-columns:1fr}
   .results .num{text-align:left}
   .terminal pre{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -273,6 +315,7 @@ footer a:hover{color:var(--text)}
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
   :root{transition:none}
   .window,.editor,.hero h1{transform:none}
+  .hero h1{opacity:1}
 }
 </style>
 </head>
@@ -341,6 +384,10 @@ footer a:hover{color:var(--text)}
 <section class="statement" data-tone="light" aria-label="What LiveRow is">
   <div class="wrap">
     <p id="statement">Most live apps need a second system beside the database: a sync server, a change stream, a cache to keep in step. LiveRow is a library inside your Worker. Your tables stay the source of truth, and your access rules decide who sees each change.</p>
+  </div>
+  <div class="band" aria-hidden="true">
+    <div class="band-line" data-dir="-1"><span><b>UPDATE</b> tasks SET status = 'done'</span><span>topic board:42 <b>v12 → v13</b></span><span>room board:42 wakes</span><span>Ava <i class="ok">allowed</i></span><span>Ben <i class="ok">allowed</i></span><span>Eve <i class="no">no access</i></span><span>2 screens updated</span><span><b>UPDATE</b> tasks SET status = 'done'</span><span>topic board:42 <b>v12 → v13</b></span><span>room board:42 wakes</span></div>
+    <div class="band-line" data-dir="1"><span><b>INSERT INTO</b> tasks (title)</span><span>topic board:7 <b>v4 → v5</b></span><span>Ben offline</span><span>Ben reconnected <i class="ok">caught up</i></span><span>minute check <i class="ok">0 missed</i></span><span><b>DELETE FROM</b> tasks WHERE id = 9</span><span>topic board:7 <b>v5 → v6</b></span><span><b>INSERT INTO</b> tasks (title)</span><span>topic board:7 <b>v4 → v5</b></span><span>Ben offline</span></div>
   </div>
 </section>
 
@@ -456,12 +503,13 @@ footer a:hover{color:var(--text)}
     <div>
       <h2 id="code-title">Three small files. No sync server.</h2>
       <p class="sub">This is the code behind the board above, trimmed for space.</p>
-      <ul class="points">
-        <li><b>Your SQL, your schema</b><span>Queries are plain SQL against the tables you already have.</span></li>
-        <li><b>Access checked on every update</b><span>Access rules run in the same snapshot as the data, before anything is sent.</span></li>
-        <li><b>Safe retries</b><span>Writes run in one transaction with guards. A repeated mutation ID is not applied twice.</span></li>
-      </ul>
+      <ol class="walk" id="walk">
+        <li data-tab="1" data-lines="6-9"><b>Say which tables feed which topics</b><span>Triggers are generated from this file. A change to a task marks its board’s topic as changed.</span></li>
+        <li data-tab="2" data-lines="7-14"><b>Write the query and its access rule</b><span>Plain SQL against the tables you already have. The access rule runs in the same snapshot as the data, before anything is sent.</span></li>
+        <li data-tab="3" data-lines="4-7"><b>Use it from React</b><span>The hook stays live. Writes run in one transaction with guards, and a repeated mutation ID is not applied twice.</span></li>
+      </ol>
     </div>
+    <div class="editor-col">
     <div class="editor" id="editor">
       <div class="tabs" role="tablist" aria-label="Files">
         <button role="tab" id="tab-1" aria-selected="true" aria-controls="file-1">sync.config.ts</button>
@@ -509,21 +557,26 @@ footer a:hover{color:var(--text)}
   <span class="k">return</span> &lt;<span class="f">Columns</span> tasks={data} live={status === <span class="s">"live"</span>} onMove={move} /&gt;;
 }</code></pre>
     </div>
+    </div>
   </div>
 </section>
 
 <section id="tested" data-tone="mid" aria-labelledby="tested-title">
-  <div class="wrap">
-    <h2 id="tested-title">Measured, not promised.</h2>
-    <p class="sub">Each row is a single run with one load generator, written up in the repository. Multi-region capacity is not measured yet.</p>
-    <div class="results" id="results">
-      <div class="row"><div class="what">3,000 viewers on Cloudflare D1, four rooms<small>All 9,000 updates delivered. Every viewer reconnected after a network drop and saw the write made while offline.</small></div><div class="num"><span data-to="1.1" data-dec="1">1.1</span> s<small>for 95% of updates</small></div></div>
-      <div class="row"><div class="what">5,000 viewers on one topic, local Workers runtime<small>All 15,000 updates delivered in two runs, with no errors.</small></div><div class="num"><span data-to="0.3" data-dec="1">0.3</span> s<small>for 95% of updates</small></div></div>
-      <div class="row"><div class="what">PostgreSQL restore from pg_dump with 1,000 open views<small>Including views of rows the backup did not have.</small></div><div class="num"><span data-to="0.21" data-dec="2">0.21</span> s<small>to correct screens</small></div></div>
-      <div class="row"><div class="what">Randomized failures on D1 and PostgreSQL<small>346 dropped connections and 69 restores. No revoked data reached a viewer.</small></div><div class="num"><span data-to="5720" data-dec="0">5,720</span><small>actions</small></div></div>
-      <div class="row"><div class="what">PostgreSQL versions<small>Recovery, revocation and reconnect tests.</small></div><div class="num">13 to 18<small>all passed</small></div></div>
+  <div class="pin" id="pin">
+    <div class="pin-view">
+      <div class="wrap">
+        <h2 id="tested-title">Measured, not promised.</h2>
+        <p class="sub">Each result is a single run with one load generator, written up in the repository. Multi-region capacity is not measured yet.</p>
+      </div>
+      <div class="track" id="track">
+        <article class="result"><div class="num"><span data-to="1.1" data-dec="1">1.1</span> s</div><span class="unit">for 95% of updates</span><h3>3,000 viewers on Cloudflare D1, four rooms</h3><p>All 9,000 updates delivered. Every viewer reconnected after a network drop and saw the write made while offline.</p></article>
+        <article class="result"><div class="num"><span data-to="0.3" data-dec="1">0.3</span> s</div><span class="unit">for 95% of updates</span><h3>5,000 viewers on one topic, local Workers runtime</h3><p>All 15,000 updates delivered in two runs, with no errors.</p></article>
+        <article class="result"><div class="num"><span data-to="0.21" data-dec="2">0.21</span> s</div><span class="unit">to correct screens</span><h3>PostgreSQL restore from pg_dump with 1,000 open views</h3><p>Including views of rows the backup did not have.</p></article>
+        <article class="result"><div class="num"><span data-to="5720" data-dec="0">5,720</span></div><span class="unit">actions</span><h3>Randomized failures on D1 and PostgreSQL</h3><p>346 dropped connections and 69 restores. No revoked data reached a viewer.</p></article>
+        <article class="result"><div class="num">13 to 18</div><span class="unit">PostgreSQL versions</span><h3>Recovery, revocation and reconnect tests</h3><p>All passed on each version.</p></article>
+      </div>
+      <div class="wrap pin-foot"><span>Source: docs/validation.md</span><span class="meter" aria-hidden="true"><i id="meter"></i></span><a href="https://github.com/SaeedKhan36/liverow/blob/main/docs/validation.md">Read the full record</a></div>
     </div>
-    <div class="results-foot"><span>Source: docs/validation.md</span><a href="https://github.com/SaeedKhan36/liverow/blob/main/docs/validation.md">Read the full record</a></div>
   </div>
 </section>
 
@@ -567,10 +620,10 @@ footer a:hover{color:var(--text)}
     </div>
     <div class="terminal">
       <div class="bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="url">Terminal</span><span style="width:45px"></span></div>
-<pre><code id="start-cmds"><span class="c">$</span> mkdir board &amp;&amp; cd board
-<span class="c">$</span> npx @liverow/cli@alpha init
-<span class="c">$</span> npm pkg set devDependencies.wrangler=4.172.0
-<span class="c">$</span> npm install &amp;&amp; npm run dev</code></pre>
+<pre id="terminal"><code id="start-cmds"><span class="tl"><span class="c">$</span> mkdir board &amp;&amp; cd board</span>
+<span class="tl"><span class="c">$</span> npx @liverow/cli@alpha init</span>
+<span class="tl"><span class="c">$</span> npm pkg set devDependencies.wrangler=4.172.0</span>
+<span class="tl"><span class="c">$</span> npm install &amp;&amp; npm run dev</span></code></pre>
     </div>
   </div>
 </section>
@@ -587,6 +640,7 @@ footer a:hover{color:var(--text)}
       <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/LICENSE">MIT license</a></li>
     </ul>
   </div>
+  <div class="mark" aria-hidden="true"><span id="mark">LiveRow</span></div>
 </footer>
 <script type="module" src="/browser.js"></script>
 </body>

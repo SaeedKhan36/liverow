@@ -141,27 +141,70 @@ function tabs() {
       next.focus();
     });
   }
+  return (n: string) => select($<HTMLButtonElement>("tab-" + n));
 }
 
 // Everything tied to scroll position runs from one frame callback. Each effect
 // reads a 0..1 progress for its element and writes a CSS variable; the styles
 // decide what that progress looks like.
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
+const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
-// Wrap each word of the statement so it can light up as the reader passes it.
-function splitWords(el: HTMLElement) {
+// Wrap each word in spans. The text stays the same for screen readers and copying.
+function splitWords(el: HTMLElement, masked: boolean) {
   const words = el.textContent!.trim().split(/\s+/);
   el.textContent = "";
   const spans = words.map((word, i) => {
     const span = document.createElement("span");
-    span.className = "w";
-    span.textContent = word;
+    span.className = masked ? "wm" : "w";
+    if (masked) {
+      const inner = document.createElement("span");
+      inner.textContent = word;
+      span.appendChild(inner);
+    } else span.textContent = word;
     el.appendChild(span);
     if (i < words.length - 1) el.appendChild(document.createTextNode(" "));
-    return span;
+    return masked ? (span.firstChild as HTMLElement) : span;
   });
-  el.classList.add("split");
+  el.classList.add(masked ? "h-split" : "split");
   return spans;
+}
+
+function figure(el: HTMLElement, share: number) {
+  const to = Number(el.dataset.to),
+    dec = Number(el.dataset.dec);
+  el.textContent = (to * ease(share)).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+
+// Each line of each code file becomes its own block, so a step can light some up.
+function codeLines() {
+  for (const pre of document.querySelectorAll<HTMLElement>(".editor pre code")) {
+    const lines = pre.innerHTML.split("\n");
+    pre.innerHTML = lines.map((l) => `<span class="ln">${l || " "}</span>`).join("");
+  }
+}
+
+// The code walkthrough: whichever step crosses the reading line picks the file
+// and the lines to light up.
+function walkthrough(show: (n: string) => void) {
+  const steps = [...document.querySelectorAll<HTMLElement>("#walk li")];
+  const activate = (step: HTMLElement) => {
+    for (const s of steps) s.classList.toggle("on", s === step);
+    show(step.dataset.tab!);
+    const [from, to] = step.dataset.lines!.split("-").map(Number);
+    for (const pre of document.querySelectorAll<HTMLElement>(".editor pre")) {
+      const mine = pre.id === "file-" + step.dataset.tab;
+      pre.classList.toggle("focus", mine);
+      pre.querySelectorAll(".ln").forEach((l, i) => l.classList.toggle("hl", mine && i + 1 >= from && i + 1 <= to));
+    }
+  };
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) if (e.isIntersecting) activate(e.target as HTMLElement);
+    },
+    { rootMargin: "-50% 0px -49% 0px" },
+  );
+  for (const s of steps) io.observe(s);
 }
 
 function scrollEffects() {
@@ -173,16 +216,41 @@ function scrollEffects() {
     win = $("window"),
     rail = $("rail"),
     steps = $("steps-col"),
-    editor = $("editor");
+    editor = $("editor"),
+    pin = $("pin"),
+    track = $("track"),
+    meter = $("meter"),
+    terminal = $("terminal"),
+    mark = $("mark");
   const tones = [...document.querySelectorAll<HTMLElement>("[data-tone]")].filter((el) => el !== root);
-  const words = reduced ? [] : splitWords($("statement"));
   const statement = $("statement");
+  const words = reduced ? [] : splitWords(statement, false);
+  const headings = reduced
+    ? []
+    : [...document.querySelectorAll<HTMLElement>("main h2")].map((h) => ({ h, words: splitWords(h, true) }));
+  const bands = [...document.querySelectorAll<HTMLElement>(".band-line")];
+  const results = [...document.querySelectorAll<HTMLElement>(".result")];
+  const typed = [...terminal.querySelectorAll<HTMLElement>(".tl")];
   const wide = matchMedia("(min-width: 901px)");
-  let queued = false;
+  let distance = 0,
+    queued = false;
+
+  // The results pin only on wide screens, and only when they are wider than the screen.
+  const layout = () => {
+    pin.classList.remove("on");
+    pin.style.height = "";
+    track.style.removeProperty("--x");
+    if (reduced || !wide.matches) return;
+    pin.classList.add("on");
+    distance = Math.max(0, track.scrollWidth - innerWidth);
+    if (!distance) return pin.classList.remove("on");
+    pin.style.height = innerHeight + distance + "px";
+  };
 
   const update = () => {
     queued = false;
-    const vh = innerHeight;
+    const vh = innerHeight,
+      vw = innerWidth;
     const max = root.scrollHeight - vh;
     nav.classList.toggle("solid", scrollY > 8);
     bar.style.setProperty("--read", (max > 0 ? scrollY / max : 0).toFixed(4));
@@ -197,15 +265,27 @@ function scrollEffects() {
     }
     if (reduced) return;
 
-    // Ledger lines drift at a third of the scroll speed; the headline lifts away.
-    hero.style.setProperty("--drift", (scrollY * 0.33).toFixed(1) + "px");
-    headline.style.setProperty("--lift", clamp(scrollY / (vh * 0.9)).toFixed(3));
+    // Ledger lines drift at a third of the scroll speed; the headline lifts and fades.
+    if (scrollY < vh * 1.5) {
+      hero.style.setProperty("--drift", (scrollY * 0.33).toFixed(1) + "px");
+      headline.style.setProperty("--lift", clamp(scrollY / (vh * 0.9)).toFixed(3));
+    }
 
-    // The demo window is flat and full size once its top is a quarter of the way down.
+    // The demo window is flat and full size once its top is a fifth of the way down.
     if (wide.matches) {
       const top = win.getBoundingClientRect().top;
-      win.style.setProperty("--tilt", clamp((top - vh * 0.25) / (vh * 0.5)).toFixed(3));
+      win.style.setProperty("--tilt", clamp((top - vh * 0.2) / (vh * 0.55)).toFixed(3));
     } else win.style.setProperty("--tilt", "0");
+
+    // Headings rise word by word, finishing when the heading is a third of the way up.
+    for (const { h, words } of headings) {
+      const r = h.getBoundingClientRect();
+      if (r.top > vh * 1.1 || r.bottom < -vh * 0.2) continue;
+      const p = clamp((vh * 0.98 - r.top) / (vh * 0.4));
+      const stagger = Math.min(0.12, 0.6 / words.length);
+      const span = 1 - stagger * (words.length - 1);
+      words.forEach((w, i) => w.style.setProperty("--q", ease(clamp((p - i * stagger) / span)).toFixed(3)));
+    }
 
     // Words light up between the statement entering low on the screen and reaching the upper third.
     if (words.length) {
@@ -215,13 +295,52 @@ function scrollEffects() {
       words.forEach((w, i) => w.classList.toggle("lit", i < lit));
     }
 
+    // The change-log lines slide in opposite directions while they are on screen.
+    for (const line of bands) {
+      const r = line.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > vh) continue;
+      const p = (vh - r.top) / (vh + r.height);
+      const reach = line.scrollWidth - vw;
+      const dir = Number(line.dataset.dir);
+      const x = dir < 0 ? -p * reach * 0.6 : -(1 - p) * reach * 0.6;
+      line.style.setProperty("--x", x.toFixed(1) + "px");
+    }
+
     // The rail fills as the reading line moves through the steps.
     const s = steps.getBoundingClientRect();
     rail.style.setProperty("--p", clamp((vh * 0.6 - s.top) / s.height).toFixed(3));
 
     // The editor settles into place as it rises into view.
     const e = editor.getBoundingClientRect();
-    editor.style.setProperty("--p", clamp((vh - e.top) / (vh * 0.55)).toFixed(3));
+    if (wide.matches) editor.style.setProperty("--p", clamp((vh - e.top) / (vh * 0.55)).toFixed(3));
+    else editor.style.setProperty("--p", "1");
+
+    // Results slide sideways while the section is pinned. Each figure counts up as
+    // its panel crosses into the right half of the screen, and flashes when done.
+    if (pin.classList.contains("on")) {
+      const p = clamp(-pin.getBoundingClientRect().top / distance);
+      track.style.setProperty("--x", (-p * distance).toFixed(1) + "px");
+      meter.style.setProperty("--p", p.toFixed(3));
+    }
+    for (const r of results) {
+      const box = r.getBoundingClientRect();
+      const share = pin.classList.contains("on")
+        ? clamp((vw * 0.98 - box.left) / (vw * 0.4)) * clamp((vh * 0.95 - box.top) / (vh * 0.3))
+        : clamp((vh * 0.95 - box.top) / (vh * 0.35));
+      const n = r.querySelector<HTMLElement>("[data-to]");
+      if (n) figure(n, share);
+      if (share >= 1 && !r.classList.contains("hit")) r.classList.add("hit");
+    }
+
+    // Each command types out in turn as the terminal comes up the screen.
+    const t = terminal.getBoundingClientRect();
+    const tp = clamp((vh * 0.95 - t.top) / (vh * 0.45));
+    typed.forEach((line, i) => line.style.setProperty("--t", clamp(tp * typed.length - i).toFixed(3)));
+
+    // The wordmark rises out of the footer as the page ends.
+    // Measure the wordmark's frame, not the moving text, so the effect cannot feed itself.
+    const m = mark.parentElement!.getBoundingClientRect();
+    mark.style.setProperty("--p", ease(clamp((vh - m.top) / m.height)).toFixed(3));
   };
   const queue = () => {
     if (queued) return;
@@ -229,41 +348,17 @@ function scrollEffects() {
     requestAnimationFrame(update);
   };
   addEventListener("scroll", queue, { passive: true });
-  addEventListener("resize", queue);
+  addEventListener("resize", () => {
+    layout();
+    queue();
+  });
+  layout();
   update();
-}
-
-// Result rows flash like an updated row as they reach the reading line, and their
-// figures count up to the measured value.
-function results() {
-  const rows = [...document.querySelectorAll<HTMLElement>("#results .row")];
-  const count = (el: HTMLElement) => {
-    const to = Number(el.dataset.to),
-      dec = Number(el.dataset.dec);
-    const fmt = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
-    const start = performance.now();
-    const frame = (now: number) => {
-      const t = clamp((now - start) / 900);
-      el.textContent = fmt(to * (1 - Math.pow(1 - t, 3)));
-      if (t < 1) requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-  };
-  if (reduced) return;
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        const row = e.target as HTMLElement;
-        io.unobserve(row);
-        row.classList.add("hit");
-        const n = row.querySelector<HTMLElement>("[data-to]");
-        if (n) count(n);
-      }
-    },
-    { rootMargin: "0px 0px -40% 0px" },
-  );
-  for (const r of rows) io.observe(r);
+  // Web fonts change widths, so measure the pinned track again once they arrive.
+  void document.fonts?.ready.then(() => {
+    layout();
+    queue();
+  });
 }
 
 // The story: whichever step crosses the middle of the screen drives the diagram.
@@ -311,9 +406,9 @@ export function startHome() {
   });
   for (const b of document.querySelectorAll<HTMLButtonElement>("[data-copy]")) b.addEventListener("click", () => copy(b));
   qrPopover();
-  tabs();
+  codeLines();
+  walkthrough(tabs());
   scrollEffects();
-  results();
   story();
   appearOnce("lines", "checks");
   void open(board);
