@@ -532,13 +532,14 @@ function Board({ me }: { me: Person }) {
         h(
           "button",
           {
-            className: "ghost-btn hide-sm",
+            className: "ghost-btn reset",
             type: "button",
+            "aria-label": "Reset",
             title: "Put the sample tasks back",
             onClick: () => void save(0, () => client.mutate("reset", {})),
           },
           Icons.reset(),
-          "Reset",
+          h("span", null, "Reset"),
         ),
         !framed &&
           h(
@@ -709,7 +710,7 @@ function Landing() {
       h(
         "p",
         { className: "lede" },
-        "Open the board as two people. Move a card in one tab and watch the other one follow. No refresh, no polling.",
+        "Open the board as two people. Move a card in one tab and watch the other one follow without a refresh.",
       ),
       h(
         "div",

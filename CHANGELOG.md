@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.1.0-alpha.2
+## 0.1.0-alpha.3 (unreleased)
+
+- Keep denied queries clear when an older fallback read finishes late.
+- Honor the exact `sweepTopics` limit, including limits smaller than one database page.
+- Reject invalid CLI options and malformed Wrangler configuration before deployment. Check Git ignore rules before creating local secrets in existing projects.
+- Update starter apps to Wrangler 4.172.0 and audit the generated npm project in CI.
+- Keep the latest 100 tasks visible and reuse the save ID when retrying a lost reply in the starter.
+- Add `bun run demo` and `bun run demo:sql`, improve the split board and test direct SQL recovery in both views.
+
+## 0.1.0-alpha.2 (published 2026-12-13)
 
 - Each package has a README on npm, with a working example, and npm keywords and links.
 

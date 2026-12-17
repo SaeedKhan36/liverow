@@ -1,4 +1,4 @@
-import { createClient } from "@liverow/client";
+import { createClient, randomId } from "@liverow/client";
 import type { BoardApi } from "./worker";
 
 const client = createClient<BoardApi>();
@@ -6,10 +6,13 @@ const list = document.querySelector("ul")!;
 const state = document.querySelector("output")!;
 const form = document.querySelector("form")!;
 const input = document.querySelector("input")!;
+const button = form.querySelector("button")!;
+const notice = document.querySelector('[role="alert"]')!;
 
 client.watch("tasks", {}, () => {
   const { status, data } = client.get("tasks", {});
   state.textContent = status;
+  state.dataset.state = status;
   list.replaceChildren(
     ...(data ?? []).map((task) => {
       const item = document.createElement("li");
@@ -19,12 +22,32 @@ client.watch("tasks", {}, () => {
   );
 });
 
+// Retrying a save after a lost reply must use the same mutation ID.
+let pending: { title: string; id: string } | undefined;
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (button.disabled) return;
+  const title = input.value.trim();
+  if (!title) {
+    notice.textContent = "Enter a task title.";
+    return;
+  }
+  if (pending?.title !== title) pending = { title, id: randomId() };
+  notice.textContent = "";
+  button.disabled = true;
+  input.readOnly = true;
   try {
-    await client.mutate("addTask", { title: input.value });
+    await client.mutate("addTask", { title }, pending.id);
+    pending = undefined;
     input.value = "";
-  } catch {
-    state.textContent = "not saved";
+  } catch (error) {
+    const status = (error as { status?: number }).status;
+    notice.textContent = status === 401 || status === 403
+      ? "You don't have permission to add tasks."
+      : "Could not confirm the save. Press Add to retry.";
+  } finally {
+    input.readOnly = false;
+    button.disabled = false;
+    input.focus();
   }
 });

@@ -23,7 +23,7 @@ const app = defineApp({
       revision: "1", template: "board", topic: () => "board", reads: ["tasks"],
       row: {} as { id: number; title: string },
       access: (_, users) => [`SELECT jsonb_array_elements_text($1::jsonb) AS "user",'public' AS audience`, JSON.stringify(users)],
-      audiences: { public: () => ["SELECT id,title FROM tasks ORDER BY id LIMIT 100"] }
+      audiences: { public: () => ["SELECT id,title FROM tasks ORDER BY id DESC LIMIT 100"] }
     })
   },
   mutations: {

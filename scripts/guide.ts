@@ -49,10 +49,10 @@ try {
       throw Error("Stop whatever is running on " + address);
   // 1. Create the app.
   run("bun", join(root, "packages/cli/index.ts"), "init", "--project", app);
-  useTarballs(app, pack(root, join(work, "packed")));
-  run("bun", "install");
-  run("bun", "run", "typecheck");
-  dev = Bun.spawn(["bun", "run", "dev"], {
+  useTarballs(app, pack(root, join(work, "packed")), "npm");
+  run("npm", "install");
+  run("npm", "run", "typecheck");
+  dev = Bun.spawn(["npm", "run", "dev"], {
     cwd: app,
     stdin: "ignore",
     stdout: Bun.file(join(work, "log")),
@@ -81,6 +81,24 @@ try {
   await pages[0].getByLabel("New task").fill("First task");
   await pages[0].getByRole("button", { name: "Add" }).click();
   await both("First task");
+  // Let a save commit, lose the response and retry from the actual starter UI.
+  const first = pages[0];
+  await first.route("**/sync/mutate", async (route) => {
+    await route.fetch();
+    await route.abort();
+  }, { times: 1 });
+  await first.getByLabel("New task").fill("Lost reply");
+  const add = first.getByRole("button", { name: "Add", exact: true });
+  await add.click();
+  await first.getByRole("alert").getByText(/retry/).waitFor();
+  await both("Lost reply");
+  await add.click();
+  await first.waitForFunction(() => document.querySelector("input")?.value === "");
+  await first.reload();
+  await first.getByText("Lost reply", { exact: true }).first().waitFor();
+  if (await first.getByText("Lost reply", { exact: true }).count() !== 1)
+    throw Error("Retry duplicated a task");
+  console.log("PASS retry after a lost reply saved one task");
   // 2. Change the database directly.
   run(
     "npx",
@@ -118,7 +136,7 @@ try {
     join(app, "browser.ts"),
     readFileSync(join(app, "browser.ts"), "utf8") + "\n" + block("browser"),
   );
-  run("bun", "run", "typecheck");
+  run("npm", "run", "typecheck");
   // The running server reloads on its own.
   for (let i = 0; ; i++) {
     const res = await fetch(base + "/sync/read", {
@@ -142,7 +160,7 @@ try {
   await live();
   await pages[0].locator("#note").click();
   await both("Note at");
-  run("bun", "run", "check");
+  run("npm", "run", "check");
   // 5. Not deployed here, but it must be ready to.
   run("npx", "wrangler", "deploy", "--dry-run");
   // Away from this computer everyone is a guest, who can read but not save.

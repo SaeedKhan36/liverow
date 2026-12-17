@@ -83,8 +83,9 @@ const post = (base: string, path: string, body: unknown) =>
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+let addName = "add";
 const add = (base: string, title: string, id: string = title) =>
-  post(base, "mutate", { name: "add", args: { title }, mutationId: id });
+  post(base, "mutate", { name: addName, args: { title }, mutationId: id });
 // A browser running a given client release, isolated from the other releases.
 async function browser(client: string, base: string) {
   const { createClient } = await import(client);
@@ -149,7 +150,7 @@ try {
       },
       devDependencies: {
         "@liverow/cli": "",
-        wrangler: process.env.WRANGLER_VERSION ?? "4.154.0",
+        wrangler: process.env.WRANGLER_VERSION ?? "4.172.0",
       },
     }),
   );
@@ -159,6 +160,8 @@ try {
   check("old release scaffolds", init.exitCode === 0, init.stderr.toString());
   writeFileSync(join(app, ".dev.vars"), "SYNC_SECRET=" + crypto.randomUUID());
   const worker = readFileSync(join(app, "worker.ts"), "utf8");
+  // The npm starter already provides its own mutation. Only the first fixture needs one.
+  if (worker.includes("addTask:")) addName = "addTask";
   writeFileSync(
     join(app, "worker.ts"),
     worker.replace(
@@ -190,9 +193,9 @@ try {
   const stale = await cli("check");
   // Only a release that changes the tracking needs a migration.
   const changes = stale.stderr.toString().includes("migrations differ");
-  const stale_ok = changes || ref !== "75fb628";
+  const stale_ok = changes || (ref !== "75fb628" && stale.exitCode === 0);
   check(
-    "new release asks for its migration",
+    "new release checks existing migrations",
     stale_ok,
     stale.stdout.toString(),
   );
@@ -208,7 +211,7 @@ try {
     Object.entries(original).every(([f, body]) => next[f] === body),
   );
   check(
-    "one migration added",
+    "adds only required migrations",
     Object.keys(next).length === Object.keys(original).length + Number(changes),
   );
   await server.stop();

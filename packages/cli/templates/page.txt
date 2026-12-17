@@ -1,11 +1,41 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width" />
-  <title>Live board</title>
-  <h1>Tasks</h1>
-  <p>Connection: <output>loading</output></p>
-  <form><input aria-label="New task" required /> <button>Add</button></form>
-  <ul></ul>
-  <script type="module" src="/browser.js"></script>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tasks · LiveRow</title>
+    <style>
+      * { box-sizing: border-box }
+      body { max-width: 36rem; margin: 10vh auto; padding: 0 1rem; color: #142b36; background: #f5fafb; font: 1rem/1.5 system-ui, sans-serif }
+      header, form { display: flex; gap: .6rem; align-items: center }
+      header { justify-content: space-between; color: #46606c; font-size: .9rem }
+      strong { color: #0e7490; font-size: 1.05rem }
+      output[data-state="live"] { color: #08754c }
+      h1 { margin: 1.5rem 0 0; letter-spacing: -.04em }
+      p { color: #46606c; margin: .25rem 0 1.25rem }
+      input, button, li { font: inherit; padding: .7rem .9rem; border-radius: .6rem; border: 1px solid #c9dde2; background: white }
+      input { flex: 1; min-width: 0 }
+      button { background: #0e7490; border-color: transparent; color: white; font-weight: 600; cursor: pointer }
+      button:disabled { opacity: .65; cursor: wait }
+      :focus-visible { outline: 3px solid #0891b2; outline-offset: 2px }
+      [role="alert"] { color: #a42323; margin-top: .5rem }
+      ul { list-style: none; padding: 0 }
+      li { margin-bottom: .5rem; overflow-wrap: anywhere }
+      pre { white-space: pre-wrap; overflow-wrap: anywhere }
+    </style>
+  </head>
+  <body>
+    <header><strong>LiveRow</strong><span>Connection: <output>loading</output></span></header>
+    <main>
+      <h1>Tasks</h1>
+      <p>Open this page in two windows. Add a task here and watch it appear in both.</p>
+      <form>
+        <input aria-label="New task" placeholder="What needs doing?" maxlength="200" required />
+        <button>Add</button>
+      </form>
+      <div role="alert"></div>
+      <ul aria-label="Latest 100 tasks" aria-live="polite"></ul>
+    </main>
+    <script type="module" src="/browser.js"></script>
+  </body>
 </html>

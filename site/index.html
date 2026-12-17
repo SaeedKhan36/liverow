@@ -3,7 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LiveRow</title>
+<title>LiveRow · Live SQL queries for Cloudflare Workers</title>
+<meta name="twitter:card" content="summary">
+<meta property="og:title" content="LiveRow · Live SQL queries for Cloudflare Workers">
+<meta property="og:description" content="Use your SQL and permissions with D1 or PostgreSQL. Try the two-person board locally. Open-source alpha, MIT licensed.">
 <meta name="description" content="Database changes appear on every permitted screen, in your own Cloudflare account.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230891b2'/%3E%3Ctext x='32' y='32' dy='.35em' text-anchor='middle' font-family='system-ui' font-size='32' font-weight='600' fill='%23fff'%3EL%3C/text%3E%3C/svg%3E">
 <style>
@@ -26,6 +29,9 @@ section{padding-block:2rem;border-top:1px solid var(--line)}
 .row.on{background:var(--flash);transition:none}
 .num{font-variant-numeric:tabular-nums;font-weight:600}
 button{font:inherit;font-weight:600;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);border-radius:6px;padding:.35rem .8rem;cursor:pointer}
+a{color:var(--accent);text-underline-offset:.2em}
+nav{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;font-weight:600}
+nav strong{margin-right:auto;letter-spacing:-.03em;font-size:1.2rem}
 button.quiet{background:transparent;color:var(--accent)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:1rem;overflow-x:auto;font:14px/1.55 var(--mono)}
@@ -38,22 +44,23 @@ footer{padding-block:2rem;border-top:1px solid var(--line);color:var(--muted)}
 <body>
 <main>
 <div class="hero">
-<h1>Change a row. Every screen that may see it updates.</h1>
-<p class="lead">LiveRow adds live queries to your app, in your own Cloudflare account, with your own SQL and login.</p>
+<nav aria-label="Project"><strong>LiveRow</strong><a href="https://github.com/SaeedKhan36/liverow#try-the-two-person-board">Try the board</a><a href="https://github.com/SaeedKhan36/liverow/blob/main/docs/integration.md">Docs</a><a href="https://github.com/SaeedKhan36/liverow">GitHub</a></nav>
+<h1>Live SQL queries for Cloudflare Workers</h1>
+<p class="lead">Keep screens in sync with D1 or PostgreSQL using your own SQL, permissions and Cloudflare account. Open-source alpha under the MIT license.</p>
 <div class="screens" aria-label="Demonstration">
 <div class="screen"><header><span>Shop editor</span><span>You</span></header>
 <div class="row"><span>Product 55</span><span class="num" id="left">8</span></div>
 <button id="sell">Sell one</button></div>
-<div class="screen"><header><span>Customer</span><span id="state">live</span></header>
-<div class="row" id="right-row"><span>Product 55</span><span class="num" id="right">8</span></div>
+<div class="screen"><header><span>Customer</span><span id="state" role="status">live</span></header>
+<div class="row" id="right-row"><span>Product 55</span><span class="num" id="right" aria-live="polite">8</span></div>
 <button class="quiet" id="net">Go offline</button></div>
 </div>
 <p class="muted">A simulation in this page. Sell while the customer is offline, then reconnect.</p>
 </div>
-<section><h2>What it promises</h2>
-<p>A lost message, a direct database edit or a dropped connection still ends with the right screen. A check every minute finds anything that was missed.</p>
+<section><h2>How it works</h2>
+<p>Clients reconnect after a drop. By default, a scheduled check looks for missed notifications and direct SQL edits every minute. The PostgreSQL starter lets an idle database sleep until the next app write.</p>
 <p>Access is checked in the same database read as the data, before every update. When access is removed, the data leaves the screen.</p>
-<p>A repeated save happens once. A refused save writes nothing.</p></section>
+<p>Retry a save with the same mutation ID within seven days to avoid duplicate writes. A failed guard rolls back the transaction.</p></section>
 <section><h2>Measured on Cloudflare</h2>
 <p class="muted">Free plan, 25 November 2026, one test computer, one run, no errors.</p>
 <div class="scroll"><table><thead><tr><th>Viewers</th><th>Topics</th><th>95% of updates within</th><th>Everyone reconnected in</th></tr></thead>
@@ -69,17 +76,17 @@ footer{padding-block:2rem;border-top:1px solid var(--line);color:var(--muted)}
   template: "inventory",
   revision: "1",
 })</code></pre>
-<p>Then show it:</p>
+<p>Read the result in React.</p>
 <pre><code>const { data, status } = useLiveQuery("inventory", {});</code></pre></section>
 <section><h2>Before you choose it</h2>
 <p>LiveRow is an alpha. It has had no independent security review and has no production customers yet. It does not do offline editing, shared text editing or live search.</p></section>
 </main>
-<footer>MIT license. You pay Cloudflare directly, and your data stays in your account.</footer>
+<footer><a href="https://github.com/SaeedKhan36/liverow/blob/main/LICENSE">MIT license</a> · <a href="https://github.com/SaeedKhan36/liverow/blob/main/docs/validation.md">Test results</a> · <a href="https://github.com/SaeedKhan36/liverow/security">Report a vulnerability</a></footer>
 <script>
-const $=(id)=>document.getElementById(id);let stock=8,online=true;
+const $=(id)=>document.getElementById(id);let stock=8,online=true,reconnect;
 function paint(){if(!online)return;if($("right").textContent!==String(stock)){$("right").textContent=stock;$("right-row").classList.add("on");setTimeout(()=>$("right-row").classList.remove("on"),60)}}
 $("sell").onclick=()=>{stock=stock>0?stock-1:8;$("left").textContent=stock;$("sell").textContent=stock?"Sell one":"Restock";setTimeout(paint,200)};
-$("net").onclick=()=>{online=!online;$("net").textContent=online?"Go offline":"Reconnect";$("state").textContent=online?"reconnecting":"offline";if(online)setTimeout(()=>{$("state").textContent="live";paint()},400)};
+$("net").onclick=()=>{clearTimeout(reconnect);online=!online;$("net").textContent=online?"Go offline":"Reconnect";$("state").textContent=online?"reconnecting":"offline";if(online)reconnect=setTimeout(()=>{$("state").textContent="live";paint()},400)};
 </script>
 </body>
 </html>

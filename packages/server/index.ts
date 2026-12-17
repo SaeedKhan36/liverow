@@ -456,6 +456,9 @@ async function verified(env: Env, payload: string, sig: string) {
   return false;
 }
 export function engine<E extends Env>(app: App<E>) {
+  const sweepLimit = app.sweepTopics ?? 512;
+  if (!Number.isSafeInteger(sweepLimit) || sweepLimit < 1)
+    throw Error("sweepTopics must be a positive integer");
   for (const origin of app.origins ?? [])
     if (!URL.canParse(origin) || new URL(origin).origin !== origin)
       throw Error("Invalid origin " + origin);
@@ -491,14 +494,18 @@ export function engine<E extends Env>(app: App<E>) {
     let page = await db.pending(null);
     const found = page.length > 0;
     let resume: string | null = null;
-    if (page.length === pageSize) {
+    if (page.length === pageSize || page.length > sweepLimit) {
       resume = await backlog(env);
-      if (resume !== null) page = await db.pending(resume);
+      if (resume !== null) {
+        const remaining = await db.pending(resume);
+        // If the tail has already drained, start over without losing a minute.
+        if (remaining.length) page = remaining;
+      }
     }
-    const sweepLimit = app.sweepTopics ?? 512;
     let handled = 0,
       last: string | null = null;
     while (page.length) {
+      page = page.slice(0, sweepLimit - handled);
       const items = await Promise.allSettled(
         page.map((r) => notify(env, r.topic, r.version)),
       );

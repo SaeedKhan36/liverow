@@ -4,7 +4,7 @@ LiveRow storage for PostgreSQL 13+ through Cloudflare Hyperdrive.
 
 [LiveRow](https://github.com/SaeedKhan36/liverow) keeps every permitted screen in sync with your database. It runs in your own Cloudflare account on Workers and Durable Objects, with D1 or PostgreSQL 13+ through Hyperdrive.
 
-> **Alpha.** Not yet independently security reviewed. Fine for pilots on internal tools; check the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before relying on it.
+> **Public alpha.** Use sample data while independent security review is pending. Read the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before relying on it.
 
 ## Use
 
@@ -19,13 +19,13 @@ const app = defineApp({
 });
 ```
 
-Start with `npx @liverow/cli init --postgres`. `liverow check` verifies the server version and database privileges. See [PostgreSQL in operations](https://github.com/SaeedKhan36/liverow/blob/main/docs/operations.md#postgresql-adapter).
+Start with `npx @liverow/cli@alpha init --postgres`. `liverow check` verifies the server version and database privileges. See [PostgreSQL in operations](https://github.com/SaeedKhan36/liverow/blob/main/docs/operations.md#postgresql-adapter).
 
 ## Start a new app
 
 ```sh
 mkdir board && cd board
-npx @liverow/cli init
+npx @liverow/cli@alpha init
 npm install
 npm run dev
 ```

@@ -1,4 +1,6 @@
-# Launch kit
+# Public alpha and production checklist
+
+The repository is public. For a local walkthrough, use the [two-person board](../examples/board/README.md). Describe the project as an open-source alpha and link to the [validation record](validation.md) when sharing measurements. The following work informs a stable release.
 
 ## 1. Newcomer trial (do this first)
 
@@ -15,7 +17,7 @@ Record:
 
 Afterwards ask: What did you expect that did not happen? What would stop you using this at work? Which part would you not trust? What would you use instead? Change the guide, or the API, before showing it to anyone else.
 
-## 2. Ten conversations before any launch
+## 2. Ten conversations with potential users
 
 Talk to small teams that already use D1, Durable Objects, or polling. Do not pitch first. Ask about the last time it happened:
 
@@ -31,7 +33,7 @@ Worth building further if at least four of ten describe the problem without bein
 
 Start with internal tools, not customer data. Agree on what counts as a correctness bug: a wrong screen a minute after a change, data shown without access, or a save applied twice. Two weeks with none is the gate.
 
-## 4. Before going public
+## 4. Before a stable release
 
 - [ ] Newcomer trial passed
 - [ ] Two outside apps passed

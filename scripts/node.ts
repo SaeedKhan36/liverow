@@ -5,12 +5,11 @@ import {
   mkdirSync,
   rmSync,
   writeFileSync,
-  readFileSync,
   symlinkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { pack } from "./pack";
+import { join } from "node:path";
+import { pack, useTarballs } from "./pack";
 const work = mkdtempSync(join(tmpdir(), "liverow-node-"));
 try {
   const tarballs = pack(join(import.meta.dir, ".."), join(work, "packed"));
@@ -51,15 +50,11 @@ try {
   writeFileSync(join(boot, "package.json"), '{"private":true}');
   run(boot, join(bin, "npm"), "install", ...local);
   run(boot, join(boot, "node_modules/.bin/liverow"), "init", "--project", app);
-  const file = join(app, "package.json");
-  const pkg = JSON.parse(readFileSync(file, "utf8"));
-  // npm refuses an override that disagrees with a direct dependency, so list them all.
-  for (const name of Object.keys(tarballs))
-    if (name !== "@liverow/react" && !pkg.devDependencies[name])
-      pkg.dependencies[name] = tarballs[name];
-  pkg.devDependencies["@liverow/cli"] = tarballs["@liverow/cli"];
-  writeFileSync(file, JSON.stringify(pkg));
+  useTarballs(app, tarballs, "npm");
   run(app, join(bin, "npm"), "install");
+  // A workspace override does not protect a newly scaffolded npm project.
+  run(app, join(bin, "npm"), "audit", "--audit-level=high");
+  run(app, join(bin, "npm"), "run", "typecheck");
   const npx = join(bin, "npx");
   run(app, npx, "liverow", "generate");
   run(app, npx, "wrangler", "d1", "migrations", "apply", "DB", "--local");

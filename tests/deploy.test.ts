@@ -69,6 +69,9 @@ else if(args[0]==='deploy'&&!args.includes('--dry-run'))process.exit(1)
       .split("\n")
       .map((line) => JSON.parse(line) as string[]);
   try {
+    writeFileSync(configPath, JSON.stringify(config).slice(0, -1));
+    expect(() => deploy(["--yes"])).toThrow(/Invalid Wrangler configuration/);
+    writeFileSync(configPath, JSON.stringify(config));
     expect(() => deploy([])).toThrow(/requires --yes/);
     expect(calls().some((args) => args.includes("--remote"))).toBe(false);
     expect(() => deploy(["--yes"], { DRIFT: "1" })).toThrow(
@@ -110,3 +113,25 @@ else if(args[0]==='deploy'&&!args.includes('--dry-run'))process.exit(1)
     rmSync(dir, { recursive: true, force: true });
   }
 }, 120000);
+
+test("invalid options stop before loading the project or running Wrangler", () => {
+  const dir = mkdtempSync(join(tmpdir(), "liverow-options-"));
+  try {
+    for (const args of [
+      ["deploy", "--yes", "--dry-run"],
+      ["restore", "--local", "--bookmark", "point", "--yes"],
+      ["restore", "--bookmark", "--yes"],
+      ["restore", "--timestamp", "a", "--timestamp", "b"],
+      ["check", "--project"],
+      ["check", "--remtoe"],
+    ]) {
+      expect(() =>
+        execFileSync("bun", [resolve("packages/cli/index.ts"), ...args], {
+          cwd: dir, stdio: "pipe",
+        }),
+      ).toThrow(/option|requires a value/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

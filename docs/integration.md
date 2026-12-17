@@ -8,14 +8,25 @@ In about 15 minutes you will have two browser windows that update each other, th
 
 ```sh
 mkdir board && cd board
-npx @liverow/cli init
+npx @liverow/cli@alpha init
+npm pkg set devDependencies.wrangler=4.172.0
 npm install
 npm run dev
 ```
 
-To try unreleased changes from a checkout of this repository instead, run `bun install --frozen-lockfile`, `mkdir ../board`, `bun packages/cli/index.ts init --project ../board` and `bun scripts/pack.ts ../board-packages ../board`, then `npm install` and `npm run dev` in `../board`. This needs [Bun](https://bun.sh).
+The npm `alpha` tag currently installs `0.1.0-alpha.2`. The extra command selects updated Wrangler development dependencies. The checkout includes the upcoming alpha.3 fixes. For that version, start from the repository root with [Bun](https://bun.sh) and an unused sibling directory.
 
-Wait for `Ready on http://localhost:8787`, and open that address in two windows side by side. Both say `Connection: live`. Add a task in one. It appears in the other without a refresh.
+```sh
+bun install --frozen-lockfile
+mkdir ../board
+bun packages/cli/index.ts init --project ../board
+bun scripts/pack.ts ../board-packages ../board
+cd ../board
+npm install
+npm run dev
+```
+
+Confirm the local D1 migrations if prompted. Wait for `Ready on http://localhost:8787`, and open that address in two windows side by side. Both say `Connection: live`. Add a task in one. It appears in the other without a refresh.
 
 | File | What it is |
 |---|---|
@@ -125,10 +136,10 @@ npm run check
 ```sh
 npm install react react-dom
 npm install -D @types/react @types/react-dom
-npm install @liverow/react
+npm install @liverow/react@alpha
 ```
 
-From a checkout, install `../board-packages/liverow-react-0.1.0-alpha.2.tgz` instead. Use a `.tsx` file and `"jsx": "react-jsx"` in `tsconfig.json`, with `"include": ["*.ts", "*.tsx"]`. Then:
+From a checkout, install `../board-packages/liverow-react-0.1.0-alpha.3.tgz` instead. Use a `.tsx` file and `"jsx": "react-jsx"` in `tsconfig.json`, with `"include": ["*.ts", "*.tsx"]`. Then:
 
 ```tsx
 import { createLiveQueryHook } from "@liverow/react";
@@ -167,9 +178,9 @@ This uses Cloudflare's free plan unless your account is on a paid one. See [cost
 
 ## Use PostgreSQL instead
 
-`npx @liverow/cli init --postgres` makes the same board for PostgreSQL. Then:
+`npx @liverow/cli@alpha init --postgres` makes the same board for PostgreSQL. Then:
 
-1. `npm install && npm run generate`, and apply both files in `migrations/` to your database.
+1. For the published alpha.2, run `npm pkg set devDependencies.wrangler=4.172.0` first. Run `npm install && npm run generate`, and apply both files in `migrations/` to your database.
 2. `npx wrangler hyperdrive create board --connection-string "<direct database URL>" --caching-disabled`, and put its ID in `wrangler.json`. The URL contains a password, so clear it from your shell history. For local work set `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` to a local database instead.
 3. Set `"placement": {"region": "<your database's region>"}`. It matters more than anything else for speed. See [operations](operations.md#postgresql-adapter).
 4. `npm run dev`, and `LIVEROW_DATABASE_URL=... npx liverow check` to compare the live database.
@@ -187,9 +198,9 @@ Neon has passed live Worker tests. On Supabase PostgreSQL 17.12 via the session 
 
 ## Add to an existing app
 
-Run `npx @liverow/cli init` in the project, then:
+Run `npx @liverow/cli@alpha init` in the project, then:
 
-- Install the packages: `npm install @liverow/server @liverow/d1 @liverow/client` and `npm install -D @liverow/cli wrangler@4.154.0`. Add `"generate": "liverow generate"` and similar scripts.
+- Install the packages: `npm install @liverow/server@alpha @liverow/d1@alpha @liverow/client@alpha` and `npm install -D @liverow/cli@alpha wrangler@4.172.0`. Add `"generate": "liverow generate"` and similar scripts.
 - If you already have `wrangler.json`, merge the `DB` binding, the `ROOMS` Durable Object binding and its `new_sqlite_classes` migration, and the minute schedule. The CLI reads `wrangler.json` and `wrangler.jsonc`. Convert `wrangler.toml` first.
 - Serve `/sync/*` with the engine and keep your other routes. Export the `SyncRoom` class from your Worker.
 - If `init` skipped `.dev.vars`, add `.dev.vars*` to `.gitignore`, then set a `SYNC_SECRET` of at least 32 random characters in it.

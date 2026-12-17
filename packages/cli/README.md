@@ -4,13 +4,13 @@ Set up, check, deploy and restore LiveRow apps.
 
 [LiveRow](https://github.com/SaeedKhan36/liverow) keeps every permitted screen in sync with your database. It runs in your own Cloudflare account on Workers and Durable Objects, with D1 or PostgreSQL 13+ through Hyperdrive.
 
-> **Alpha.** Not yet independently security reviewed. Fine for pilots on internal tools; check the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before relying on it.
+> **Public alpha.** Use sample data while independent security review is pending. Read the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before relying on it.
 
 ## Start a new app
 
 ```sh
 mkdir board && cd board
-npx @liverow/cli init
+npx @liverow/cli@alpha init
 npm install
 npm run dev
 ```
@@ -29,7 +29,7 @@ Open http://localhost:8787 in two windows. Then follow [Add live data to an app]
 | `liverow status` | List topics waiting for viewers (`--remote`) |
 | `liverow restore` | Return D1 to `--timestamp` or `--bookmark` and tell viewers |
 
-Needs Node.js 22.13 or newer. It runs Wrangler 4.154 to 4.168 from your project.
+Needs Node.js 22.13 or newer. It runs Wrangler 4.154 to 4.172 from your project.
 
 ## Read more
 

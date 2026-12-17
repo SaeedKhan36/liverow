@@ -32,7 +32,7 @@ Register queries and mutations by name on an `App`. Export `engine(app)` as the 
 | `parts` | 1 | Rooms that share a busy topic's viewers |
 | `socketsPerUser` | no limit | Connections one user ID may hold to a topic |
 | `sweep` | `"always"` | `"after-writes"` lets an idle database sleep |
-| `sweepTopics` | 512 | Pending topics one minute check takes on |
+| `sweepTopics` | 512 | Maximum pending topics per minute check, a positive integer |
 | `onFailure` | none | Send failures to an alert service |
 
 Environment: `ROOMS`, `SYNC_SECRET` (at least 32 characters), and optionally `SYNC_SECRET_PREVIOUS`, `SYNC_RATE_LIMIT` and `SYNC_METRICS`.

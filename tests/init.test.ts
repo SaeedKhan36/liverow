@@ -120,3 +120,34 @@ test("init in an existing project leaves its frontend, ignore rules and manifest
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("init checks the final Git rule before writing a local secret", () => {
+  const dir = mkdtempSync(join(tmpdir(), "liverow-ignore-"));
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    for (const rules of [
+      ".dev.vars.local\n",
+      ".dev.vars*\n!.dev.vars\n",
+      "/.dev.vars\n",
+    ]) {
+      writeFileSync(join(dir, ".gitignore"), rules);
+      execFileSync(
+        "bun",
+        [resolve("packages/cli/index.ts"), "init", "--yes", "--project", dir],
+        { stdio: "pipe" },
+      );
+      expect(existsSync(join(dir, ".dev.vars"))).toBe(rules === "/.dev.vars\n");
+    }
+    execFileSync("git", ["add", "-f", ".dev.vars"], { cwd: dir });
+    rmSync(join(dir, ".gitignore"));
+    rmSync(join(dir, ".dev.vars"));
+    execFileSync(
+      "bun",
+      [resolve("packages/cli/index.ts"), "init", "--yes", "--project", dir],
+      { stdio: "pipe" },
+    );
+    expect(existsSync(join(dir, ".dev.vars"))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

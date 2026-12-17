@@ -4,18 +4,18 @@ Browser client for LiveRow live queries and saves.
 
 [LiveRow](https://github.com/SaeedKhan36/liverow) keeps every permitted screen in sync with your database. It runs in your own Cloudflare account on Workers and Durable Objects, with D1 or PostgreSQL 13+ through Hyperdrive.
 
-> **Alpha.** Not yet independently security reviewed. Fine for pilots on internal tools; check the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before relying on it.
+> **Public alpha.** Use sample data while independent security review is pending. Read the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before relying on it.
 
 ## Use
 
 ```ts
 import { createClient } from "@liverow/client";
-import type { AppApi } from "./worker";
+import type { BoardApi } from "./worker";
 
-const client = createClient<AppApi>();
+const client = createClient<BoardApi>();
 client.watch("tasks", {}, () => console.log(client.get("tasks", {})));
-await client.mutate("add", { title: "Hello" }, {
-  optimistic: (show) => show("tasks", {}, (rows) => [...rows, { id: -1, title: "Hello" }]),
+await client.mutate("addTask", { title: "Hello" }, {
+  optimistic: (show) => show("tasks", {}, (rows) => [{ id: -1, title: "Hello" }, ...rows]),
 });
 ```
 
@@ -25,7 +25,7 @@ It shares sockets by topic, retries with jitter, falls back to HTTP reads, repea
 
 ```sh
 mkdir board && cd board
-npx @liverow/cli init
+npx @liverow/cli@alpha init
 npm install
 npm run dev
 ```

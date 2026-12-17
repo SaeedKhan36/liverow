@@ -1,6 +1,26 @@
 # Production validation record
 
-For the newer results and remaining release gates, see the December 13
+## 2026-12-17 · 0.1.0-alpha.3 candidate
+
+Local checks on Linux, based on `77d96c0`, with Bun 1.4.4, Node.js 22.22.1
+and Wrangler 4.172.0. The packaged CLI was also tested on Node.js 22.13.0.
+
+| Check | Result |
+|---|---|
+| Frozen install and TypeScript | Passed in a clean copy |
+| Unit and integration tests | 92 passed, 3 skipped by environment or database selection |
+| Chromium | 14 passed across the four examples, including the split board and direct SQL |
+| New app from local npm tarballs | Install, type checking, migration, check, status and deploy dry run passed |
+| Guide | Two windows, lost reply and retry, direct edit and new table passed |
+| Upgrade rehearsals | Passed from `75fb628`, `v0.1.0-alpha.1` and the alpha.2 source at `6e64e9f` |
+| Dependencies | Bun audit found no advisories. Fresh npm starter audit passed with Wrangler 4.172.0 |
+| Secret scanning | Gitleaks 8.30.1 found no leaks in the source snapshot or 77 commits through `77d96c0` |
+
+These checks used local databases. Hosted PostgreSQL failure tests, independent
+review, a restore by a new operator and external pilots remain open. See the
+[production plan](roadmap.md) for the remaining work.
+
+For earlier results, see the December 13
 [security review](evidence/2026-12-13-security-review.md),
 [hosted D1 rehearsal](evidence/2026-12-13-hosted-d1-recovery.md), and
 [local PostgreSQL tests](evidence/2026-12-13-local-postgres.md).

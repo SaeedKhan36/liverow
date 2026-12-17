@@ -18,7 +18,8 @@ console.log("Wrote to the database with plain SQL.");
 try {
   const res = await fetch("http://localhost:8787/__scheduled?cron=*+*+*+*+*");
   if (!res.ok) throw Error(String(res.status));
-  console.log("Every open tab now shows it.");
+  console.log("Recovery check complete. Look for the change in both tabs.");
 } catch {
-  console.log("Start `bun run dev` first, then run this again.");
+  console.error("The SQL ran, but the recovery check failed. Start the board and open http://localhost:8787/__scheduled?cron=*+*+*+*+*");
+  process.exitCode = 1;
 }

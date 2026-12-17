@@ -6,6 +6,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 export async function confirm(message: string, yes: boolean) {
   if (yes) return;
@@ -94,7 +95,7 @@ export async function init(yes: boolean, postgres = false) {
       ) + "\n",
     "browser.ts": template("browser"),
     "public/index.html": template("page"),
-    ".gitignore": "node_modules/\n.wrangler/\n.dev.vars*\npublic/browser.js\n",
+    ".gitignore": "node_modules/\n.wrangler/\n.dev.vars*\n.env\n.env.*\n!.env.example\npublic/browser.js\n",
     ".dev.vars":
       "SYNC_SECRET=" + crypto.randomUUID() + crypto.randomUUID() + "\n",
     "package.json":
@@ -119,7 +120,7 @@ export async function init(yes: boolean, postgres = false) {
             "@cloudflare/workers-types": "5.20261124.1",
             "@liverow/cli": version,
             typescript: "~5.9.3",
-            wrangler: "4.154.0",
+            wrangler: "4.172.0",
           },
         },
         null,
@@ -129,12 +130,18 @@ export async function init(yes: boolean, postgres = false) {
   if (existsSync("package.json"))
     for (const path of ["browser.ts", "public/index.html", "tsconfig.json"])
       delete files[path];
-  // Never create a secret that the project's own ignore rules would let Git pick up.
-  if (
-    existsSync(".gitignore") &&
-    !/^\.dev\.vars/m.test(readFileSync(".gitignore", "utf8"))
-  )
-    delete files[".dev.vars"];
+  // Git handles negations and tracked files that have been deleted locally.
+  if (existing && !existsSync(".dev.vars")) {
+    const safe = existsSync(".gitignore")
+      ? spawnSync("git", ["check-ignore", "-q", "--", ".dev.vars"]).status === 0
+      : spawnSync("git", ["ls-files", "--error-unmatch", "--", ".dev.vars"]).status !== 0;
+    if (!safe) {
+      delete files[".dev.vars"];
+      console.warn(
+        "Skipped .dev.vars. Check that Git ignores it, then set SYNC_SECRET there.",
+      );
+    }
+  }
   if (["wrangler.jsonc", "wrangler.toml"].some(existsSync))
     delete files["wrangler.json"];
   const pending = Object.entries(files).filter(([path]) => !existsSync(path));

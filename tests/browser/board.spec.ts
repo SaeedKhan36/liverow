@@ -1,4 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 const url = "http://127.0.0.1:8893";
 const column = (page: Page, status: string) => page.locator(`[data-col="${status}"] [data-list]`);
 const card = (page: Page, title: string) => page.locator("[data-card]", { hasText: title });
@@ -43,6 +45,26 @@ test("two people see each other's board changes live", async ({ browser }) => {
   await ben.getByRole("button", { name: "Remove Post the demo" }).click();
   await expect(card(ava, "Post the demo")).toHaveCount(0);
   await expect(ava.locator(".feed")).toContainText("Ben removed Post the demo");
+});
+
+test("the split demo resets and picks up a direct SQL edit in both views", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(url + "/?split");
+  const tabs = ["ava", "ben"].map((id) => page.frameLocator(`iframe[src*="as=${id}"]`));
+  for (const tab of tabs) await expect(tab.locator(".pill.live")).toBeVisible();
+  await tabs[0].getByRole("button", { name: "Reset" }).click();
+  for (const tab of tabs)
+    await expect(tab.locator('[data-col="review"] [data-card="6"]')).toBeInViewport();
+  execFileSync("wrangler", [
+    "d1", "execute", "DB", "--local", "--persist-to",
+    readFileSync("test-results/state/board", "utf8"), "--command",
+    "UPDATE tasks SET status='done', updated_by='sql' WHERE id=6",
+  ], { cwd: "examples/board", stdio: "pipe" });
+  expect((await fetch(url + "/__scheduled?cron=*+*+*+*+*")).ok).toBe(true);
+  for (const tab of tabs) {
+    await expect(tab.locator('[data-col="done"] [data-card="6"]')).toBeVisible();
+    await expect(tab.locator(".toast").filter({ hasText: "Direct SQL edit" })).toBeVisible();
+  }
 });
 
 test("a visitor without a demo name can watch but not change the board", async ({ page }) => {

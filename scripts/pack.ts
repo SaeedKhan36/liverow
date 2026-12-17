@@ -1,6 +1,7 @@
 // bun scripts/pack.ts <output directory>: build the package tarballs that would be published.
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -27,10 +28,13 @@ function compile(root: string, stage: string) {
   if (proc.exitCode) throw Error(proc.stdout.toString());
   for (const name of readdirSync(join(root, "packages"))) {
     const cwd = join(stage, "packages", name);
-    cpSync(join(root, "packages", name), cwd, {
-      recursive: true,
-      filter: (path) => !path.includes("node_modules"),
-    });
+    const source = join(root, "packages", name);
+    mkdirSync(cwd, { recursive: true });
+    // Stage only release files. Never pick up a stale dist or local template backups.
+    for (const file of ["package.json", "LICENSE", "README.md"]) {
+      if (file === "README.md" && !existsSync(join(source, file))) continue;
+      cpSync(join(source, file), join(cwd, file));
+    }
     const path = join(cwd, "package.json");
     const pkg = JSON.parse(readFileSync(path, "utf8"));
     for (const dep of Object.keys(pkg.dependencies ?? {}))
@@ -52,6 +56,10 @@ function compile(root: string, stage: string) {
       if (pkg.bin) {
         pkg.bin = { liverow: "dist/index.js" };
         pkg.files.push("templates");
+        for (const template of readdirSync(join(source, "templates"))) {
+          if (template.endsWith(".txt"))
+            cpSync(join(source, "templates", template), join(cwd, "templates", template));
+        }
       } else
         pkg.exports = {
           ".": { types: "./dist/index.d.ts", default: "./dist/index.js" },
@@ -89,21 +97,31 @@ export function archive(root: string, out: string) {
   return tarballs;
 }
 // Point a project at local tarballs, so it installs exactly what npm would serve.
-export function useTarballs(project: string, tarballs: Record<string, string>) {
+export function useTarballs(
+  project: string,
+  tarballs: Record<string, string>,
+  manager: "bun" | "npm" = "bun",
+) {
   const path = join(project, "package.json");
   const pkg = JSON.parse(readFileSync(path, "utf8"));
   for (const field of ["dependencies", "devDependencies"])
     for (const name of Object.keys(pkg[field] ?? {}))
       if (tarballs[name]) pkg[field][name] = tarballs[name];
-  // npm refuses an override for a package you later install yourself, and nothing depends on this one.
+  // React is optional. The guide installs it separately.
   const { "@liverow/react": _, ...needed } = tarballs;
-  pkg.overrides = { ...pkg.overrides, ...needed };
+  if (manager === "npm") {
+    // npm rejects file: overrides. Install the transitive workspace packages
+    // directly so npm can satisfy their exact versions without the registry.
+    pkg.dependencies ??= {};
+    for (const [name, file] of Object.entries(needed))
+      if (!pkg.devDependencies?.[name]) pkg.dependencies[name] = file;
+  } else pkg.overrides = { ...pkg.overrides, ...needed };
   writeFileSync(path, JSON.stringify(pkg, null, 2) + "\n");
 }
 if (import.meta.main) {
   const [out, project] = process.argv.slice(2);
   if (!out) throw Error("Usage: bun scripts/pack.ts <output> [project]");
   const tarballs = pack(join(import.meta.dir, ".."), out);
-  if (project) useTarballs(project, tarballs);
+  if (project) useTarballs(project, tarballs, "npm");
   console.log(Object.values(tarballs).join("\n"));
 }

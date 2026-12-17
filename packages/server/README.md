@@ -4,7 +4,7 @@ Live queries, mutations and rooms for Cloudflare Workers.
 
 [LiveRow](https://github.com/SaeedKhan36/liverow) keeps every permitted screen in sync with your database. It runs in your own Cloudflare account on Workers and Durable Objects, with D1 or PostgreSQL 13+ through Hyperdrive.
 
-> **Alpha.** Not yet independently security reviewed. Fine for pilots on internal tools; check the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before relying on it.
+> **Public alpha.** Use sample data while independent security review is pending. Read the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before relying on it.
 
 ## Use
 
@@ -15,7 +15,10 @@ import rules from "./sync.config";
 
 const app = defineApp({
   rules,
-  authenticate: async (request) => ({ id: "guest", expires: Date.now() + 3_600_000 }),
+  authenticate: async (request) => ({
+    id: ["localhost", "127.0.0.1"].includes(new URL(request.url).hostname) ? "local" : "guest",
+    expires: Date.now() + 3_600_000,
+  }),
   queries: {
     tasks: liveQuery({
       args: z.object({}).strict(),
@@ -29,17 +32,23 @@ const app = defineApp({
     }),
   },
   mutations: {
-    add: mutation({
+    addTask: mutation({
       args: z.object({ title: z.string().min(1).max(200) }),
-      build: ({ title }) => ({ guards: [], writes: [["INSERT INTO tasks(title) VALUES(?)", title]], result: {} }),
+      build: ({ title }, user) => ({
+        guards: [["SELECT ? <> 'guest'", user.id]],
+        writes: [["INSERT INTO tasks(title) VALUES(?)", title]],
+        result: {},
+      }),
     }),
   },
 });
 // The browser imports this type to check query names, arguments and rows.
-export type AppApi = Api<typeof app>;
+export type BoardApi = Api<typeof app>;
 export class SyncRoom extends makeRoom(app) {}
 export default engine(app);
 ```
+
+This D1 example uses the rules from [@liverow/d1](https://www.npmjs.com/package/@liverow/d1). Tasks are public and only local users can add them. Replace the demo login and access SQL before deploying.
 
 Bind `DB` (or a Hyperdrive store), `ROOMS` and a `SYNC_SECRET` of at least 32 characters, and add the minute cron trigger. `liverow init` writes all of this for you. Permissions are checked in the same database read as the data, before every update. Also exports `jwtLogin` for standard login tokens.
 
@@ -47,7 +56,7 @@ Bind `DB` (or a Hyperdrive store), `ROOMS` and a `SYNC_SECRET` of at least 32 ch
 
 ```sh
 mkdir board && cd board
-npx @liverow/cli init
+npx @liverow/cli@alpha init
 npm install
 npm run dev
 ```

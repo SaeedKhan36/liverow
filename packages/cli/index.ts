@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { build } from "esbuild";
-import { parse } from "jsonc-parser";
+import { parse, type ParseError } from "jsonc-parser";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { triggers, metadata, ident, segments, type Rules } from "@liverow/d1";
@@ -22,9 +22,37 @@ liverow check      compare rules, migrations and the database (--remote reads th
 liverow dev        run locally and watch for changes
 liverow deploy     check, show the plan, ask, then migrate and deploy (--plan stops before, --yes skips asking)
 liverow status     list topics waiting for viewers (--remote)
-liverow restore    return D1 to --timestamp or --bookmark and tell viewers
+liverow restore    return remote D1 to --timestamp or --bookmark and tell viewers
 Add --project <folder> to run elsewhere.`);
   process.exit(command ? 0 : 1);
+}
+// Never silently ignore a target or a request for a dry run.
+const options: Record<string, string[]> = {
+  init: ["--yes", "--postgres"],
+  generate: [],
+  check: ["--remote"],
+  dev: [],
+  deploy: ["--plan", "--yes"],
+  status: ["--remote"],
+  restore: ["--timestamp", "--bookmark", "--yes", "--remote"],
+};
+if (!Object.hasOwn(options, command))
+  throw Error("Expected init, generate, check, dev, deploy, status or restore");
+const seen = new Set<string>();
+for (let i = 0; i < args.length; i++) {
+  const flag = args[i];
+  if (flag !== "--project" && !options[command].includes(flag))
+    throw Error(
+      "Unknown option for " + command + ": " + flag +
+        (command === "deploy" ? ". Use --plan to preview deployment" : ""),
+    );
+  if (seen.has(flag)) throw Error("Duplicate option " + flag);
+  seen.add(flag);
+  if (["--project", "--timestamp", "--bookmark"].includes(flag)) {
+    const value = args[++i];
+    if (!value?.trim() || value.startsWith("-"))
+      throw Error(flag + " requires a value");
+  }
 }
 const project = args.indexOf("--project");
 if (project >= 0) process.chdir(args[project + 1]);
@@ -60,7 +88,17 @@ if (!configFile)
   throw Error(
     "Expected wrangler.json or wrangler.jsonc. Convert wrangler.toml to JSON to use this command",
   );
-const config = parse(readFileSync(configFile, "utf8"));
+const errors: ParseError[] = [];
+const config = parse(readFileSync(configFile, "utf8"), errors, {
+  allowTrailingComma: true,
+});
+if (
+  errors.length ||
+  !config ||
+  typeof config !== "object" ||
+  Array.isArray(config)
+)
+  throw Error("Invalid Wrangler configuration in " + configFile);
 const usesPostgres = !config.d1_databases?.length && config.hyperdrive?.length;
 const desired = triggers(rules);
 const db = new DatabaseSync(":memory:");
@@ -148,12 +186,12 @@ function wrangler(argv: string[], capture = false) {
 if (["check", "dev", "deploy", "status", "restore"].includes(command)) {
   const version = wrangler(["--version"], true).trim();
   const [major, minor] = version.split(".").map(Number);
-  if (major !== 4 || minor < 154)
+  if (major !== 4 || !Number.isInteger(minor) || minor < 154)
     throw Error(
-      "This release supports Wrangler 4.154 to 4.168. Found " + version,
+      "This release supports Wrangler 4.154 to 4.172. Found " + version,
     );
-  if (minor > 168)
-    console.warn("Tested with Wrangler 4.154 to 4.168. Found " + version);
+  if (minor > 172)
+    console.warn("Tested with Wrangler 4.154 to 4.172. Found " + version);
 }
 function generate() {
   if (delta.length || needsMeta) {
@@ -461,5 +499,4 @@ else if (command === "check") {
   clearTimeout(changed);
   for (const watcher of watchers) watcher.close();
   process.exitCode = code;
-} else
-  throw Error("Expected init, generate, check, dev, deploy, status or restore");
+}

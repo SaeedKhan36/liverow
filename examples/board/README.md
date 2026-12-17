@@ -10,7 +10,9 @@ cd examples/board
 bun run dev
 ```
 
-Then open:
+You can also use `bun run demo` and `bun run demo:sql` directly from the repository root.
+
+Confirm the local migrations when prompted. Wait for Wrangler to print its address, then choose a view below.
 
 | Address | Shows |
 |---|---|

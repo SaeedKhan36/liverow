@@ -30,6 +30,7 @@ jobs:
       - run: bun run typecheck
       - run: bun run test
       - run: bun run test:upgrade
+      - run: bun run test:upgrade 6e64e9f # npm alpha.2 source
       - run: bun run test:node
       - run: bun x playwright install --with-deps chromium
       - run: bun run test:browser

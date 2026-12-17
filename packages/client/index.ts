@@ -48,7 +48,7 @@ type Entry = {
   snap?: Snapshot;
   room?: Channel;
   expiry?: ReturnType<typeof setTimeout>;
-  pollId?: number;
+  pollId?: symbol;
   timer?: ReturnType<typeof setTimeout>;
   overlays: Overlay[];
 };
@@ -200,6 +200,8 @@ export function createClient<A extends Shape = Shape>(
   }
   function update(e: Entry, status: Status, snap?: Snapshot) {
     if (status === "denied" || status === "error") {
+      // An HTTP read started before this decision may still be in flight.
+      delete e.pollId;
       clearTimeout(e.expiry);
       delete e.snap;
     }
@@ -247,7 +249,7 @@ export function createClient<A extends Shape = Shape>(
   }
   async function poll(e: Entry, c: Channel) {
     const socket = c.socket;
-    const request = (e.pollId = (e.pollId ?? 0) + 1);
+    const request = (e.pollId = Symbol());
     try {
       const snap = await post<Snapshot>("read", { name: e.name, args: e.args });
       if (

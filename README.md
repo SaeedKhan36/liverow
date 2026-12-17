@@ -2,46 +2,78 @@
 
 # LiveRow
 
-When data changes in your database, every permitted screen shows it without a refresh. LiveRow runs in your own Cloudflare account, on Workers and Durable Objects, with D1 or any PostgreSQL 13+ database reachable from Hyperdrive. You bring your tables, SQL, login and permissions.
+**Live SQL queries for Cloudflare Workers.** Move a card in one window and it moves in the other. Edit the row directly in SQL and the next recovery check picks it up.
 
-**Alpha.** On npm as `0.1.0-alpha.1`. No independent security review and no production customers yet.
+LiveRow runs in your Cloudflare account using Durable Objects and either D1 or PostgreSQL 13+ through Hyperdrive. You keep your schema, SQL and login. Use the TypeScript client directly or with React.
 
-## What you get
+[MIT license](LICENSE) · [Quickstart](docs/integration.md) · [API](docs/api.md) · [Examples](#examples) · [Contributing](CONTRIBUTING.md)
 
-- **Live queries** with a React hook, or without a framework
-- **Recovery:** a dropped connection, lost message or direct SQL edit still ends with the right screen
-- **Permissions** checked in the same database read as the data, before every update
-- **Safe saves:** a repeat happens once, a refusal writes nothing
-- **Instant updates** that are undone if refused, and **live pages** for long lists
-- **Login** with any provider that issues standard tokens
-- **Tools** to create, check, deploy, inspect and restore an app
+> **Public alpha.** Try it with sample data. Independent security review, hosted PostgreSQL failure testing and outside production trials are still open. See the [production plan](docs/roadmap.md) before handling sensitive data.
 
-## Start
+## Try the two-person board
 
-You need Node.js 22.13 or newer.
+You need Node.js 22.13+ and [Bun](https://bun.sh) 1.4.4. The demo runs locally without a Cloudflare account.
+
+```sh
+git clone https://github.com/SaeedKhan36/liverow.git
+cd liverow
+bun install --frozen-lockfile
+bun run demo
+```
+
+On the first run, confirm the local D1 migrations and wait for Wrangler to print its address. Open [both views side by side](http://localhost:8787/?split). Drag a card from **Review** to **Done** in Ava’s board and watch Ben’s board. In a second terminal at the repository root, run `bun run demo:sql`. It moves a card directly in D1 and triggers the recovery check. **Reset** brings the sample cards back.
+
+## Use it in your own app
+
+The [npm alpha](https://www.npmjs.com/package/@liverow/cli?activeTab=versions) creates a smaller task list using Node.js and npm alone. The current checkout includes [unreleased fixes](CHANGELOG.md). To try those in a new app, follow the [checkout instructions](docs/integration.md#1-create-the-app).
 
 ```sh
 mkdir board && cd board
-npx @liverow/cli init
+npx @liverow/cli@alpha init
+npm pkg set devDependencies.wrangler=4.172.0
 npm install
 npm run dev
 ```
 
-Then follow [Add live data to an app](docs/integration.md).
+Open [localhost:8787](http://localhost:8787) in two windows and add a task. The Wrangler pin updates the development tools used by the published alpha. The [guide](docs/integration.md) walks through adding a table, writing access rules and deploying.
 
-## Samples
+Here’s how the browser subscribes to the starter’s query and saves a task.
 
-All four use the same engine packages. They need Bun.
+```ts
+import { createClient } from "@liverow/client";
+import type { BoardApi } from "./worker";
 
-| Sample | Shows | Run |
+const client = createClient<BoardApi>();
+const stop = client.watch("tasks", {}, () => {
+  const { status, data } = client.get("tasks", {});
+  console.log(status, data);
+});
+
+await client.mutate("addTask", { title: "Ship the demo" });
+// Call stop() when the view closes.
+```
+
+## How it works
+
+1. Database triggers track each change against a named topic, such as a board or team.
+2. A save wakes the topic’s Durable Object. It reads permissions and rows in the same database snapshot and sends each viewer the result they can see.
+3. The client reconnects after a drop. A scheduled check catches missed notifications and direct SQL edits. The PostgreSQL starter uses `after-writes` to let an idle database sleep. Set `sweep: "always"` to catch direct edits while idle.
+
+Writes can use SQL guards and a mutation ID for safe retries within the seven-day retention window. The client also supports [optimistic updates and live pagination](docs/api.md#browser-and-react).
+
+## Examples
+
+Run these commands from the repository root after installing dependencies. The demo identities are for local use only.
+
+| Example | What to try | Run |
 |---|---|---|
-| [Board](examples/board) | Two people, live drag and drop, raw SQL edits, made for a demo video | `cd examples/board && bun run dev` |
-| [Courses](examples/courses) | Roles, video upload to R2, drafts | `cd examples/courses && bun run dev` |
-| [Shop](examples/shop) | Public and private data, a busy topic split across rooms | `cd examples/shop && bun run dev` |
-| [Chat](examples/chat) | Token login, live pages, instant sends | `cd examples/chat && bun run dev` |
+| [Board](examples/board) | Drag a card, then change a row with SQL | `bun run demo` |
+| [Courses](examples/courses) | Roles, video uploads to R2 and drafts | `cd examples/courses && bun run dev` |
+| [Shop](examples/shop) | Public and private views, busy topics split across rooms | `cd examples/shop && bun run dev` |
+| [Chat](examples/chat) | Token login, live pages and instant sends | `cd examples/chat && bun run dev` |
 
-Run `bun install --frozen-lockfile` first, then open the printed address in two browser profiles.
+## What’s been tested
 
-## Read more
+In [one hosted D1 rehearsal](docs/evidence/2026-12-13-hosted-d1-recovery.md), 3,000 viewers across four rooms received 9,000 updates. All reconnected and saw a write made while offline. This was a single load generator. Multi-region capacity is still unverified.
 
-[API](docs/api.md) · [Deploy and operate](docs/operations.md) · [Protocol](docs/protocol.md) · [Costs](docs/costs.md) · [When to use it](docs/compare.md) · [Security](docs/security.md) · [Changelog](CHANGELOG.md) · [Production plan](docs/roadmap.md) · [Launch kit](docs/launch.md) · [Contributing](CONTRIBUTING.md)
+[Validation record](docs/validation.md) · [When to use it](docs/compare.md) · [Protocol](docs/protocol.md) · [Deploy and operate](docs/operations.md) · [Costs](docs/costs.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md)

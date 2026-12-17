@@ -356,3 +356,26 @@ test("makes IDs on plain-HTTP pages, where randomUUID is missing", () => {
   vi.unstubAllGlobals();
   expect(randomId()).toMatch(/^[0-9a-f-]{36}$/);
 });
+
+test("a delayed fallback read cannot restore data after a ticket denial", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  let finish!: (response: Response) => void;
+  let tickets = 0;
+  vi.stubGlobal("fetch", async (url: URL) => {
+    if (url.pathname.endsWith("/read"))
+      return new Promise<Response>((resolve) => { finish = resolve; });
+    if (++tickets === 1) return Response.json({ topic: "x", ticket: "t" });
+    return new Response(null, { status: tickets < 4 ? 503 : 403 });
+  });
+  const client = createClient("http://localhost");
+  const stop = client.watch("q", {}, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  Socket.all[0].close();
+  await vi.advanceTimersByTimeAsync(6500);
+  expect(client.get("q", {}).status).toBe("denied");
+  finish(Response.json({ epoch: "a", version: 1, data: ["old"] }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(client.get("q", {})).toEqual({ status: "denied", data: undefined });
+  stop();
+});
