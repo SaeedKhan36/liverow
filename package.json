@@ -18,6 +18,7 @@
     "test:browser": "playwright test",
     "pack": "bun scripts/pack.ts",
     "test:upgrade": "bun scripts/upgrade.ts",
+    "test:restore": "LIVEROW_TEST_RESTORE=1 vitest run tests/postgres-restore.test.ts --reporter=verbose",
     "test:guide": "bun scripts/guide.ts",
     "test:node": "bun scripts/node.ts"
   },

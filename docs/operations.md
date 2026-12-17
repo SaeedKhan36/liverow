@@ -59,9 +59,9 @@ SELECT topic, version, table_name, op, created_at FROM _sync_log ORDER BY id DES
 npx liverow restore --timestamp 2026-11-25T10:00:00Z
 ```
 
-It shows the database and the command to undo, asks, restores, then resets the sync state, retrying if that step fails. Afterwards run `npx liverow check --remote`, because a restore also returns triggers and tables to that time.
+It shows the database and the command to undo, asks, saves the names of every topic, restores, then resets the sync state and queues each saved topic again, retrying if that fails. A restore point can predate topics that viewers still have open. Their tracking rows disappear with the restore, so without the saved names those viewers would keep the removed data even after the backlog reaches zero. If the final step still fails, the command writes the remaining SQL to a private temporary file and prints the `wrangler d1 execute DB --remote --file` command to finish. Delete the file afterwards, because topic names can contain encoded keys. Afterwards run `npx liverow check --remote`, because a restore also returns triggers and tables to that time.
 
-To do it by hand, prepare both commands before starting, and run the second immediately after the first. Until it runs, connected viewers keep showing the data from before the restore, including after new saves. New saves during that gap are stored but not shown, and a retried save from before the restore is written again.
+Prefer the command to a manual restore. By hand, export `SELECT topic FROM _sync_topic` before restoring, and afterwards insert each name with `INSERT OR IGNORE INTO _sync_topic(topic,version,acked) VALUES(<topic>,1,0)` alongside the reset below. Prepare every command before starting and run them immediately after the restore. Until they run, connected viewers keep showing the data from before the restore, including after new saves. New saves during that gap are stored but not shown, and a retried save from before the restore is written again.
 
 ```sh
 npx wrangler d1 time-travel info DB --timestamp <time before the mistake> --json
@@ -156,14 +156,52 @@ Measured on 2026-11-25 with Neon in us-east-2, Hyperdrive without caching, and v
 
 Permissions, revocation, retries, direct edits and recovery also passed through Hyperdrive. Over 12 idle minutes with two viewers connected, the database slept with `"after-writes"` and stayed awake with `"always"`. The first save after sleeping took 2.8 seconds.
 
-After restoring a PostgreSQL database, run these in this order, so a save already in progress cannot undo the second:
+### Restore a PostgreSQL database
 
-```sql
-UPDATE _sync_meta SET epoch=gen_random_uuid()::text;
-UPDATE _sync_topic SET acked=0;
+Pause writers, scheduled jobs and incoming requests. Wait for in-flight writes
+to finish. A backup can predate a topic that a viewer still has open. Resetting
+only the clocks in the backup leaves that viewer showing stale data even when
+the backlog reaches zero.
+
+For an in-place restore that preserves the operator's SQL connection, keep
+one **direct** PostgreSQL session open. Before restoring, save just the topic
+names in a temporary table in that session. Commit this step before restoring.
+
+```sql before-restore
+CREATE TEMP TABLE liverow_before_restore AS SELECT topic FROM _sync_topic;
 ```
 
-If the second reports a deadlock with a running save, run it again.
+Restore the backup using a separate connection. Check that tracking tables
+and triggers match the restored app. In the original session, run the
+following transaction. It changes the epoch, resets the clocks and queues a
+fresh access check for each topic missing from the backup. Only topic names
+return to the tracking table. Application rows, grants and mutation history
+come from the backup.
+
+```sql after-restore
+BEGIN;
+UPDATE _sync_meta SET epoch=gen_random_uuid()::text;
+UPDATE _sync_topic SET acked=0;
+INSERT INTO _sync_topic(topic,version,acked)
+  SELECT topic,1,0 FROM pg_temp.liverow_before_restore
+  ON CONFLICT (topic) DO NOTHING;
+COMMIT;
+```
+
+If the transaction fails, roll it back and retry before resuming traffic.
+For a replacement database or a restore that disconnects sessions, securely
+export the names before the cutover, then import them into a temporary table
+with the same name and a single `topic text` column on the restored database.
+These identifiers can contain encoded keys. If they cannot be retained or
+the old database is unavailable, reset the epoch and acknowledgements and
+force all existing clients to discard cached views and reconnect. A zero
+backlog alone cannot verify this case.
+
+Resume the scheduler. With `sweep: "after-writes"`, make a save to wake it.
+Check that removed views clear, restored rows appear, and `liverow status`
+reports zero pending topics. Check a fresh live save before reopening traffic.
+Reconcile saves made after the backup before replaying them, since their
+deduplication records may also have disappeared.
 
 Choose how the minute check behaves with the app's `sweep` option.
 

@@ -2,6 +2,8 @@
 
 ## 0.1.0-alpha.3 (unreleased)
 
+- `liverow restore` saves every topic name before a D1 restore and queues each again afterwards. Previously, viewers of a topic created after the restore point kept showing removed data. If the final step fails, the remaining SQL goes to a private temporary file.
+- Document a PostgreSQL restore that keeps topic names from before the backup, with a test that runs the documented SQL against a real `pg_dump` restore.
 - Ignore late fallback reads and denials after a socket reconnects, including after a database restore.
 - Include login refresh in the client's 30-second request timeout and share concurrent signing-key refreshes on the server.
 - Report a failed scheduled run when any room notification fails or exceeds 25 seconds. Continue processing other rooms and persist the recovery cursor.

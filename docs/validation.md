@@ -1,5 +1,22 @@
 # Production validation record
 
+## 2026-12-17 · Restores and 5,000 viewers
+
+A real PostgreSQL restore drill found that resetting clocks after a restore left
+viewers showing a row whose topic the backup predated, even with an empty
+backlog. The same gap existed in `liverow restore` for D1.
+
+- `tests/postgres-restore.test.ts` restores a real `pg_dump` into a local server with viewers connected and runs the SQL from the runbook itself. It failed before the fix and then passed with 20 viewers and with 1,000 viewers. Every view was correct within 209 ms of starting, a span that covers both runbook steps, `pg_restore` and one sweep, and no socket reconnected.
+- A SQLite-backed CLI test restores 12,002 topics read in three pages and checks quoting, batches under 100 KB and the private recovery file after repeated failures.
+- In Chromium on local D1, a viewer kept a removed product after a clock-only reset and cleared once the CLI's SQL queued the topic again.
+- Two local 5,000-viewer runs on one topic delivered 15,000 updates with zero errors. Update p95 was 272 ms and 301 ms. All 5,000 viewers resubscribed after a mass disconnect, in about 21 seconds at 100 per batch.
+
+After these changes, TypeScript passed, the suite passed 99 tests with 4 skipped
+by environment, and all 14 Chromium tests passed.
+
+These remain local results. A restore practised by a new operator and hosted
+runs are still open.
+
 ## 2026-12-17 · Recovery and monitoring
 
 The alpha.3 working tree based on `bc42a62` fixed a recovery run that reported

@@ -203,6 +203,19 @@ test("minute sweep repairs a direct write without a notification and handles a r
   );
   expect((await sweep()).ok()).toBeTruthy();
   await expect(page.locator("#stock")).toContainText("77 · 45 in stock");
+  // A restore point from before product 77 and the inventory topic existed.
+  // Resetting clocks alone leaves the viewer showing the removed product.
+  const { requeueSql } = await import("../../packages/cli/operate");
+  sql(
+    "DELETE FROM products WHERE id=77; DELETE FROM _sync_log WHERE topic='inventory'; DELETE FROM _sync_topic WHERE topic='inventory'",
+  );
+  sql(requeueSql([])[0]);
+  expect((await sweep()).ok()).toBeTruthy();
+  await page.waitForTimeout(1500);
+  await expect(page.locator("#stock")).toContainText("77 · 45 in stock");
+  for (const statement of requeueSql(["inventory"])) sql(statement);
+  expect((await sweep()).ok()).toBeTruthy();
+  await expect(page.locator("#stock")).not.toContainText("77 ·");
 });
 
 test("50 sockets converge after 20 rapid commits and another topic stays quiet", async ({

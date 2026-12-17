@@ -35,3 +35,60 @@ test("status SQL detects an old unacknowledged change and clears after acknowled
     db.close();
   }
 });
+
+test("restore queues topics the restore point predates, so their viewers are checked again", async () => {
+  const { restore, requeueSql } = await import("../packages/cli/operate");
+  const { readFileSync, statSync } = await import("node:fs");
+  const db = new DatabaseSync(":memory:");
+  const output = vi.spyOn(console, "log").mockImplementation(() => {});
+  db.exec(`CREATE TABLE _sync_meta(singleton INTEGER PRIMARY KEY, epoch TEXT);
+    INSERT INTO _sync_meta VALUES(1,'before');
+    CREATE TABLE _sync_topic(topic TEXT PRIMARY KEY, version INTEGER NOT NULL, acked INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO _sync_topic VALUES('kept',5,5),('it''s new',2,2);`);
+  const add = db.prepare("INSERT INTO _sync_topic VALUES(?,3,3)");
+  for (let i = 0; i < 12000; i++) add.run("order:" + String(i).padStart(5, "0") + "x".repeat(20));
+  const backup = () => db.exec("DELETE FROM _sync_topic WHERE topic<>'kept'");
+  const commands: string[] = [];
+  let failInserts = false;
+  const run = (args: string[]) => {
+    if (args.includes("info")) return JSON.stringify({ bookmark: "point" });
+    if (args.includes("restore")) return backup(), "{}";
+    const sql = args[args.indexOf("--command") + 1];
+    commands.push(sql);
+    if (sql.startsWith("SELECT")) return JSON.stringify([{ results: db.prepare(sql).all() }]);
+    if (failInserts && sql.startsWith("INSERT")) throw Error("network");
+    db.exec(sql);
+    return JSON.stringify([{ results: [] }]);
+  };
+  try {
+    await restore(run, ["--bookmark", "point", "--yes"], "test");
+    expect(commands.filter((c) => c.startsWith("SELECT topic")).length).toBe(3);
+    expect(db.prepare("SELECT epoch FROM _sync_meta").get()!.epoch).not.toBe("before");
+    expect(db.prepare("SELECT version,acked FROM _sync_topic WHERE topic='kept'").get()).toEqual({ version: 5, acked: 0 });
+    expect(db.prepare("SELECT version,acked FROM _sync_topic WHERE topic='it''s new'").get()).toEqual({ version: 1, acked: 0 });
+    expect(db.prepare("SELECT count(*) n FROM _sync_topic WHERE version>acked").get()!.n).toBe(12002);
+    const batches = commands.filter((c) => c.startsWith("INSERT"));
+    expect(batches.length).toBeGreaterThan(1);
+    expect(Math.max(...batches.map((b) => Buffer.byteLength(b)))).toBeLessThan(100_000);
+
+    // If queueing fails after the restore, the remaining SQL is handed to the operator.
+    vi.useFakeTimers();
+    failInserts = true;
+    const failed = restore(run, ["--bookmark", "point", "--yes"], "test");
+    const outcome = expect(failed).rejects.toThrow(/viewers were NOT told.*--file (\S+)/);
+    await vi.runAllTimersAsync();
+    await outcome;
+    const file = String(await failed.catch((e) => e.message)).match(/--file (\S+)/)![1];
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    const rest = readFileSync(file, "utf8");
+    expect(rest).not.toContain("UPDATE _sync_meta");
+    expect(rest).toContain("('it''s new',1,0)");
+    db.exec(rest);
+    expect(db.prepare("SELECT count(*) n FROM _sync_topic").get()!.n).toBe(12002);
+    expect(requeueSql([])).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+    output.mockRestore();
+    db.close();
+  }
+});

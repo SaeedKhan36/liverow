@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { confirm } from "./setup";
 // Runs Wrangler and returns its output.
 type Run = (argv: string[]) => string;
@@ -7,6 +10,40 @@ const reset =
 function query(run: Run, where: string, sql: string): Row[] {
   const args = ["d1", "execute", "DB", where, "--command", sql, "--json"];
   return JSON.parse(run(args)).at(-1).results;
+}
+const literal = (text: string) => "'" + text.replaceAll("'", "''") + "'";
+// A restore point can predate topics that viewers still have open. Their rows
+// vanish with the restore, so nothing would ever tell those viewers. Save the
+// names first, in pages, so a large table never needs one huge response.
+export function readTopics(run: Run, page = 5000) {
+  const topics: string[] = [];
+  for (;;) {
+    const after = topics.length ? " WHERE topic>" + literal(topics.at(-1)!) : "";
+    const rows = query(run, "--remote",
+      "SELECT topic FROM _sync_topic" + after + " ORDER BY topic LIMIT " + page);
+    topics.push(...rows.map((row) => String(row.topic)));
+    if (rows.length < page) return topics;
+  }
+}
+// Queue each saved topic again; ones the backup kept are left alone. Batches stay
+// under D1's 100 KB statement limit and Linux's 128 KB limit on one argument.
+export function requeueSql(topics: string[], limit = 90_000) {
+  const batches: string[] = [];
+  let values: string[] = [], size = 0;
+  const flush = () => {
+    if (values.length)
+      batches.push("INSERT OR IGNORE INTO _sync_topic(topic,version,acked) VALUES" + values.join(",") + ";");
+    values = [];
+    size = 0;
+  };
+  for (const topic of topics) {
+    const value = "(" + literal(topic) + ",1,0)";
+    if (size + value.length > limit) flush();
+    values.push(value);
+    size += value.length + 1;
+  }
+  flush();
+  return [reset, ...batches];
 }
 // Read one snapshot. Window functions cover the full backlog before limiting output.
 // If cleanup removed the first unacknowledged change, a later one cannot prove freshness.
@@ -78,25 +115,32 @@ export async function restore(run: Run, args: string[], target: string) {
   console.log("Every change after that point is removed.");
   console.log("To undo   liverow restore --bookmark " + before);
   await confirm("Restore " + target + "?", args.includes("--yes"));
+  const topics = readTopics(run);
   run(["d1", "time-travel", "restore", "DB", "--bookmark", bookmark, "--json"]);
-  // Until this runs, viewers keep showing data from before the restore.
-  for (let attempt = 1; ; attempt++)
-    try {
-      query(run, "--remote", reset);
-      break;
-    } catch (error) {
-      if (attempt < 5) {
-        await new Promise((r) => setTimeout(r, 1000 * attempt));
-        continue;
+  // Until these run, viewers keep showing data from before the restore.
+  const steps = requeueSql(topics);
+  for (const [done, sql] of steps.entries())
+    for (let attempt = 1; ; attempt++)
+      try {
+        query(run, "--remote", sql);
+        break;
+      } catch (error) {
+        if (attempt < 5) {
+          await new Promise((r) => setTimeout(r, 1000 * attempt));
+          continue;
+        }
+        // Topic names can contain encoded keys, so keep them out of the project
+        // and readable only by this user.
+        const file = join(mkdtempSync(join(tmpdir(), "liverow-restore-")), "finish.sql");
+        writeFileSync(file, steps.slice(done).join("\n") + "\n", { mode: 0o600 });
+        throw Error(
+          "The database was restored but viewers were NOT told. Run now: wrangler d1 execute DB --remote --file " +
+            file + "  then delete that file.",
+          { cause: error },
+        );
       }
-      throw Error(
-        'The database was restored but viewers were NOT told. Run now: wrangler d1 execute DB --remote --command "' +
-          reset +
-          '"',
-        { cause: error },
-      );
-    }
-  console.log("Restored. The next minute check updates every viewer.");
+  console.log("Restored. The next minute check updates every viewer, including");
+  console.log(topics.length + " open topics checked again in case the restore removed them.");
   console.log(
     'With sweep: "after-writes", also make one save through the app.',
   );
