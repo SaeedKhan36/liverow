@@ -12,7 +12,7 @@
     "jsonc-parser": "^3.3.1",
     "pg": "^8.23.1"
   },
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0",
   "license": "MIT",
   "files": [
     "*.ts",

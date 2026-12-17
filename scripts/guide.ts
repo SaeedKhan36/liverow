@@ -149,12 +149,11 @@ try {
       throw Error("The new query never answered " + (await res?.text()));
     await Bun.sleep(500);
   }
-  for (
-    let i = 0;
-    !readFileSync(join(app, "public/browser.js"), "utf8").includes("addNote");
-    i++
-  ) {
-    if (i > 60) throw Error("dev did not rebuild the page");
+  // Wrangler can still serve the previous bundle while reloading the rebuilt files.
+  for (let i = 0; ; i++) {
+    const script = await fetch(base + "/browser.js").catch(() => null);
+    if (script?.ok && (await script.text()).includes("addNote")) break;
+    if (i > 60) throw Error("dev did not serve the rebuilt page");
     await Bun.sleep(500);
   }
   await live();

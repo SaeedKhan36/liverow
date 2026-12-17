@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0 (2026-12-17)
+
+- Install all seven `@liverow` packages at version `0.1.0`. Start a project with `npx @liverow/cli init`.
+- `liverow dev` accepts the Worker placement setting in Wrangler configuration.
+- The [production plan](docs/roadmap.md) tracks outstanding independent security review, hosted PostgreSQL failure tests and external trials.
+
 ## 0.1.0-alpha.3 (2026-12-17)
 
 - `liverow restore` saves every topic name before a D1 restore and queues each again afterwards. Previously, viewers of a topic created after the restore point kept showing removed data. If the final step fails, the remaining SQL goes to a private temporary file.

@@ -4,7 +4,7 @@ React hooks for LiveRow live queries and live pages.
 
 [LiveRow](https://github.com/SaeedKhan36/liverow) keeps every permitted screen in sync with your database. It runs in your own Cloudflare account on Workers and Durable Objects, with D1 or PostgreSQL 13+ through Hyperdrive.
 
-> **Public alpha.** Use sample data while independent security review is pending. Read the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before relying on it.
+> An independent security review is still pending. Use sample data while evaluating LiveRow and review the [production plan](https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md) before handling sensitive data.
 
 ## Use
 
@@ -28,7 +28,7 @@ function Tasks() {
 
 ```sh
 mkdir board && cd board
-npx @liverow/cli@alpha init
+npx @liverow/cli init
 npm install
 npm run dev
 ```

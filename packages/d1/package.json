@@ -5,7 +5,7 @@
   "dependencies": {
     "@liverow/core": "workspace:*"
   },
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0",
   "license": "MIT",
   "files": [
     "*.ts",

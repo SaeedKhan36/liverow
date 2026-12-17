@@ -77,7 +77,7 @@
     },
     "packages/cli": {
       "name": "@liverow/cli",
-      "version": "0.1.0-alpha.3",
+      "version": "0.1.0",
       "bin": {
         "liverow": "./index.ts",
       },
@@ -92,25 +92,25 @@
     },
     "packages/client": {
       "name": "@liverow/client",
-      "version": "0.1.0-alpha.3",
+      "version": "0.1.0",
       "dependencies": {
         "@liverow/core": "workspace:*",
       },
     },
     "packages/core": {
       "name": "@liverow/core",
-      "version": "0.1.0-alpha.3",
+      "version": "0.1.0",
     },
     "packages/d1": {
       "name": "@liverow/d1",
-      "version": "0.1.0-alpha.3",
+      "version": "0.1.0",
       "dependencies": {
         "@liverow/core": "workspace:*",
       },
     },
     "packages/postgres": {
       "name": "@liverow/postgres",
-      "version": "0.1.0-alpha.3",
+      "version": "0.1.0",
       "dependencies": {
         "@liverow/core": "workspace:*",
         "@liverow/d1": "workspace:*",
@@ -120,7 +120,7 @@
     },
     "packages/react": {
       "name": "@liverow/react",
-      "version": "0.1.0-alpha.3",
+      "version": "0.1.0",
       "dependencies": {
         "@liverow/client": "workspace:*",
         "@liverow/core": "workspace:*",
@@ -131,7 +131,7 @@
     },
     "packages/server": {
       "name": "@liverow/server",
-      "version": "0.1.0-alpha.3",
+      "version": "0.1.0",
       "dependencies": {
         "@liverow/core": "workspace:*",
         "@liverow/d1": "workspace:*",

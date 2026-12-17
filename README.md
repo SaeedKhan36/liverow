@@ -8,7 +8,7 @@ LiveRow runs in your Cloudflare account using Durable Objects and either D1 or P
 
 **[Try it live on two devices](https://liverow-site.judiciary-gateway.workers.dev)** · [MIT license](LICENSE) · [Quickstart](docs/integration.md) · [API](docs/api.md) · [Examples](#examples) · [Contributing](CONTRIBUTING.md)
 
-> **Public alpha.** Try it with sample data. Independent security review, hosted PostgreSQL failure testing and outside production trials are still open. See the [production plan](docs/roadmap.md) before handling sensitive data.
+> Try LiveRow with sample data. Independent security review, hosted PostgreSQL failure testing and outside production trials are still open. See the [production plan](docs/roadmap.md) before handling sensitive data.
 
 ## Try the two-person board
 
@@ -25,17 +25,16 @@ On the first run, confirm the local D1 migrations and wait for Wrangler to print
 
 ## Use it in your own app
 
-The [npm alpha](https://www.npmjs.com/package/@liverow/cli?activeTab=versions) creates a smaller task list using Node.js and npm alone. The current checkout includes [unreleased fixes](CHANGELOG.md). To try those in a new app, follow the [checkout instructions](docs/integration.md#1-create-the-app).
+The [LiveRow CLI](https://www.npmjs.com/package/@liverow/cli) creates a task list using Node.js 22.13 or newer and npm. You can also [build the packages from source](docs/integration.md#1-create-the-app).
 
 ```sh
 mkdir board && cd board
-npx @liverow/cli@alpha init
-npm pkg set devDependencies.wrangler=4.172.0
+npx @liverow/cli init
 npm install
 npm run dev
 ```
 
-Open [localhost:8787](http://localhost:8787) in two windows and add a task. The Wrangler pin updates the development tools used by the published alpha. The [guide](docs/integration.md) walks through adding a table, writing access rules and deploying.
+Open [localhost:8787](http://localhost:8787) in two windows and add a task. The [guide](docs/integration.md) walks through adding a table, writing access rules and deploying.
 
 Here’s how the browser subscribes to the starter’s query and saves a task.
 

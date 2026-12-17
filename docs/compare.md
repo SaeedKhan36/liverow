@@ -8,7 +8,7 @@
 | Several people typing in one document | A collaborative text editor library |
 | Game positions many times a second | Your own room. LiveRow saves every change to a database first |
 | Live full-text search or lists without a limit | Not LiveRow. A result holds 200 rows by default |
-| A hosted service with support today | Not LiveRow yet. It is an alpha, and you run it |
+| A hosted service with support today | Choose a managed service. You run LiveRow in your own Cloudflare account. |
 
 ## Compared with doing it yourself
 
@@ -23,7 +23,7 @@
 
 ## Known limits
 
-- Alpha, with no independent security review and no production customers yet.
+- Independent security review and outside production trials are still pending.
 - One region's database serves everyone, so distant users wait for distance.
 - A query belongs to one topic. A viewer of many topics opens many connections.
 - D1 is limited to one database's write speed.

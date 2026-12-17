@@ -1,6 +1,6 @@
 # Production plan
 
-LiveRow is a public MIT-licensed alpha. The open items below describe what remains before a stable production release.
+LiveRow is open source under the MIT license. The open items below track ongoing production validation and plans for 1.0.
 
 ## What LiveRow must promise
 
@@ -52,9 +52,9 @@ Done: the CLI runs on plain Node.js and npm.
 
 ## Phase D: release
 
-1. Confirm the name is usable: domain and trademark search. Done for npm: the `liverow` organisation was created on 2026-12-13 and all seven packages were published there as `0.1.0-alpha.1` under the `alpha` tag. On 2026-12-17, `latest` and `alpha` were both moved to alpha.3.
+1. Confirm the name is usable with a domain and trademark search. The `liverow` npm organisation was created on 2026-12-13. On 2026-12-17, all seven packages were published as `0.1.0` under `latest`.
 2. Two outside apps run it for two weeks without a correctness bug.
-3. Done on 2026-12-13: the repository is public with its history redacted, private vulnerability reporting and Dependabot alerts are on, and `main` cannot be force-pushed or deleted. Still to do: publish with provenance from CI and require two-factor login on npm. The alpha was published from a maintainer machine with a short-lived token, without provenance.
+3. The repository has been public since 2026-12-13 with its history redacted, private vulnerability reporting and Dependabot alerts enabled, and `main` protected against force pushes and deletion. Version `0.1.0` was published from a maintainer machine. Publishing with provenance from CI and enforcing two-factor login on npm remain open.
 4. State a support window and freeze protocol 1 for 1.0.
 
 ## Business choices

@@ -1,6 +1,6 @@
 # Security policy
 
-LiveRow is an alpha. Only the latest prerelease receives fixes.
+Only the latest release receives fixes.
 
 ## Report a vulnerability
 

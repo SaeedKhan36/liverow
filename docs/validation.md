@@ -1,5 +1,23 @@
 # Production validation record
 
+## 2026-12-17 · 0.1.0 release checks
+
+TypeScript passed, 99 tests passed with four skipped, and all 18 Chromium
+tests passed. The Node.js 24.12.0 starter passed installation, type checking,
+local D1 checks and a Wrangler deployment dry run. The quickstart worked in
+two Chromium windows on an alternate local port, including a lost reply,
+a direct SQL edit and a new notes table.
+
+All seven public npm tarballs matched the tested archives byte for byte.
+With an empty npm cache, `npx @liverow/cli init` created a project that
+installed and passed `npm run typecheck`. Adding React and `@liverow/react`
+resolved all seven LiveRow packages to `0.1.0`.
+
+Upgrade tests passed from `75fb628`, `v0.1.0-alpha.1`, `6e64e9f` and
+`1dd05f2`. The tests now account for the starter's existing task sort order.
+Independent security review, hosted PostgreSQL failure tests and outside
+production trials remain open.
+
 ## 2026-12-17 · Restores and 5,000 viewers
 
 A real PostgreSQL restore drill found that resetting clocks after a restore left

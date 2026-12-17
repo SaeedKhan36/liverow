@@ -160,6 +160,9 @@ try {
   check("old release scaffolds", init.exitCode === 0, init.stderr.toString());
   writeFileSync(join(app, ".dev.vars"), "SYNC_SECRET=" + crypto.randomUUID());
   const worker = readFileSync(join(app, "worker.ts"), "utf8");
+  // The original app keeps its query across upgrades. Newer starters show newest first.
+  const newestFirst = /ORDER BY id DESC/i.test(worker);
+  const expected = (...titles: string[]) => newestFirst ? titles.reverse() : titles;
   // The npm starter already provides its own mutation. Only the first fixture needs one.
   if (worker.includes("addTask:")) addName = "addTask";
   writeFileSync(
@@ -203,7 +206,7 @@ try {
   server = await serve();
   check("new server, old schema saves", (await add(server.base, "Two")).ok);
   page = await browser(oldClient, server.base);
-  check("old client, new server", await page.shows(["One", "Two"]), page.get());
+  check("old client, new server", await page.shows(expected("One", "Two")), page.get());
   check("generate", (await cli("generate")).exitCode === 0);
   const next = migrations();
   check(
@@ -227,7 +230,7 @@ try {
   page = await browser(newClient, server.base);
   check(
     "new client, old server",
-    await page.shows(["One", "Two", "Three"]),
+    await page.shows(expected("One", "Two", "Three")),
     page.get(),
   );
   page.stop();
@@ -263,7 +266,7 @@ try {
   page = await browser(newClient, server.base);
   check(
     "new client, new server",
-    await page.shows(["One", "Two", "Three"]),
+    await page.shows(expected("One", "Two", "Three")),
     page.get(),
   );
   const other = await browser(oldClient, server.base);
@@ -271,13 +274,13 @@ try {
   const all = ["One", "Two", "Three", "Four"];
   check(
     "live update to both client releases",
-    (await page.shows(all)) && (await other.shows(all)),
+    (await page.shows(expected(...all))) && (await other.shows(expected(...all))),
   );
   await sql("INSERT INTO tasks(title) VALUES('Direct')");
   await fetch(server.base + "/__scheduled?cron=*+*+*+*+*");
   check(
     "minute check still repairs direct SQL",
-    await page.shows([...all, "Direct"]),
+    await page.shows(expected(...all, "Direct")),
     page.get(),
   );
   page.stop();

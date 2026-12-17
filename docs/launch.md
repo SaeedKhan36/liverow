@@ -1,6 +1,6 @@
-# Public alpha and production checklist
+# Production checklist
 
-The repository is public. For a local walkthrough, use the [two-person board](../examples/board/README.md). Describe the project as an open-source alpha and link to the [validation record](validation.md) when sharing measurements. The following work informs a stable release.
+The repository is public. For a local walkthrough, use the [two-person board](../examples/board/README.md). Link to the [validation record](validation.md) when sharing measurements. Track the remaining work for production deployments below.
 
 ## 1. Newcomer trial (do this first)
 
@@ -33,7 +33,7 @@ Worth building further if at least four of ten describe the problem without bein
 
 Start with internal tools, not customer data. Agree on what counts as a correctness bug: a wrong screen a minute after a change, data shown without access, or a save applied twice. Two weeks with none is the gate.
 
-## 4. Before a stable release
+## 4. Production readiness
 
 - [ ] Newcomer trial passed
 - [ ] Two outside apps passed
