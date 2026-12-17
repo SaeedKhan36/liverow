@@ -99,6 +99,26 @@ function copy(button: HTMLButtonElement) {
   );
 }
 
+function launchVideo() {
+  const watch = $<HTMLAnchorElement>("watch");
+  const dialog = $<HTMLDialogElement>("film");
+  const video = dialog.querySelector("video")!;
+  if (!dialog.showModal || !video.canPlayType("video/mp4")) return;
+
+  watch.addEventListener("click", (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    dialog.showModal();
+    if (!video.src) video.src = watch.href;
+    // Native controls remain available if the browser blocks playback.
+    void video.play().catch(() => {});
+  });
+  dialog.addEventListener("click", (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  dialog.addEventListener("close", () => video.pause());
+}
+
 function qrPopover() {
   const phone = $("phone"),
     toggle = $<HTMLButtonElement>("qr-toggle");
@@ -392,6 +412,7 @@ function appearOnce(...ids: string[]) {
 }
 
 export function startHome() {
+  launchVideo();
   $("sql").addEventListener("click", () => void sqlEdit());
   $("new-board").addEventListener("click", () => {
     clearInterval(ticking);

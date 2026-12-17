@@ -1,6 +1,43 @@
 import { test, expect } from "@playwright/test";
 const url = "http://127.0.0.1:8894";
 
+test("the launch video loads on demand and pauses when dismissed", async ({ browser }) => {
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390 });
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith(".mp4")) requests.push(request.url());
+    });
+    await page.goto(url);
+    const watch = page.getByRole("link", { name: "Watch demo 1:26" });
+    const dialog = page.getByRole("dialog", { name: "LiveRow in 86 seconds" });
+    const video = page.locator("#film video");
+    await expect(watch).toBeVisible();
+    await expect(page.locator("#init")).toHaveText("npx @liverow/cli init");
+    await expect(page.locator("#start-cmds")).toContainText("npx @liverow/cli init");
+    await expect(page.locator("body")).not.toContainText(/\balpha\b/i);
+    await expect(page.locator('meta[name="description"]')).not.toHaveAttribute("content", /alpha/i);
+    expect(requests).toEqual([]);
+    await watch.focus();
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeVisible();
+    await expect(video).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0);
+    await expect(video).toHaveJSProperty("duration", 86);
+    await expect(video).toHaveJSProperty("videoWidth", 1920);
+    expect(requests).toContain(url + "/launch.mp4");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(video).toHaveJSProperty("paused", true);
+    await expect(watch).toBeFocused();
+    await watch.click();
+    await dialog.getByRole("button", { name: "Close video" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(video).toHaveJSProperty("paused", true);
+    await page.close();
+  }
+});
+
 test("the home page board syncs between both views, a phone link and a direct SQL edit", async ({ browser }) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors: string[] = [];
@@ -8,7 +45,9 @@ test("the home page board syncs between both views, a phone link and a direct SQ
   await page.goto(url);
   const [ava, ben] = ["ava", "ben"].map((p) => page.frameLocator("#" + p + "-frame"));
   for (const f of [ava, ben]) await expect(f.locator(".pill.live")).toBeVisible({ timeout: 20000 });
+  await expect(ava.locator('[data-col="done"]')).toContainText("npx @liverow/cli init");
   await ava.getByRole("button", { name: "Reset" }).click();
+  await expect(ben.locator('[data-col="done"]')).toContainText("npx @liverow/cli init");
   await expect(ben.locator('[data-col="backlog"]')).toContainText("Drag me to Done");
 
   const frame = page.frame({ url: /as=ava/ })!;

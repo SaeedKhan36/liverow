@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LiveRow: live SQL for Cloudflare Workers</title>
-<meta name="description" content="Change a row and every screen allowed to see it updates. Open-source live queries for Cloudflare Workers with D1 or PostgreSQL. MIT licensed, in public alpha.">
+<meta name="description" content="Change a row and every screen allowed to see it updates. Open-source live queries for Cloudflare Workers with D1 or PostgreSQL. MIT licensed.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://liverow-site.judiciary-gateway.workers.dev/">
 <meta property="og:title" content="LiveRow: live SQL for Cloudflare Workers">
@@ -14,7 +14,7 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://liverow-site.judiciary-gateway.workers.dev/og.png">
-<meta name="twitter:image:alt" content="Two LiveRow boards showing the same card move at the same time">
+<meta name="twitter:image:alt" content="Two LiveRow boards showing the same task list">
 <meta name="theme-color" content="#E9ECE6">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -72,7 +72,6 @@ code,pre{font-family:var(--mono)}
 .nav nav{display:flex;align-items:center;gap:2rem;font-size:1rem;font-weight:500;color:var(--muted)}
 .nav nav a{text-decoration:none;transition:color .2s}
 .nav nav a:hover{color:var(--text)}
-.alpha{font-weight:500;font-size:.75rem;color:var(--muted);border:1px solid var(--line-2);border-radius:99px;padding:.05rem .5rem;margin-left:.2rem;letter-spacing:0}
 .progress{position:absolute;left:0;bottom:-2px;height:4px;width:100%;transform-origin:0 50%;transform:scaleX(var(--read,0));background:linear-gradient(90deg,var(--ava),var(--ben));border-radius:0 4px 4px 0}
 
 /* Buttons */
@@ -101,9 +100,24 @@ code,pre{font-family:var(--mono)}
 .hero-side{padding-bottom:.6rem}
 .lead{font-size:clamp(1.05rem,1.4vw,1.2rem);color:var(--muted);text-wrap:pretty;margin-bottom:1.75rem;line-height:1.55;max-width:30rem}
 .ctas{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
+.watch svg{color:var(--mint)}
+.watch time{font:400 .8rem var(--mono);opacity:.8}
+.hero-side .ctas{gap:.75rem .6rem}
+.hero-side .btn{padding-inline:.85rem}
 .later{opacity:0;animation:show .8s var(--ease) .35s forwards}
 .later.l2{animation-delay:.5s}
 @keyframes show{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+/* The film opens over the board so both live views keep their state. */
+html:has(.film[open]){overflow:hidden}
+.film{width:min(70rem,94vw,calc((94dvh - 3.5rem) * 16 / 9));max-width:none;max-height:none;padding:0;border:0;border-radius:14px;background:#0D2620;color:#F3F5F0;box-shadow:0 24px 90px #0005}
+.film::backdrop{background:rgba(5,20,16,.78);backdrop-filter:blur(6px)}
+.film form{height:3.5rem;display:flex;align-items:center;gap:.75rem;padding:0 .5rem 0 1rem;font-size:.95rem;font-weight:500}
+.film form img{width:2rem}
+.film button{margin-left:auto;display:grid;place-items:center;width:44px;height:44px;color:inherit;background:none;border:0;border-radius:8px;cursor:pointer}
+.film button:hover{background:#ffffff1a}
+.film video{display:block;width:100%;height:auto;aspect-ratio:16/9;background:#0A0D0C}
+.film video:focus-visible{outline-offset:-3px}
 
 /* The demo window: straightens and grows as it reaches the middle of the screen. */
 .stage{margin-top:clamp(2.75rem,5vw,4rem);perspective:2000px}
@@ -341,7 +355,7 @@ footer{padding-block:clamp(4rem,7vw,6rem) 3rem;border-top:1px solid var(--line)}
 
 <header class="nav" id="nav">
   <div class="wrap">
-    <a class="brand" href="/"><svg viewBox="14 14 36 36" aria-hidden="true"><g fill="currentColor"><path d="M16 16.6a1.6 1.6 0 0 1 1.6-1.6h8.8a1.6 1.6 0 0 1 1.6 1.6V22H16z"/><rect x="16" y="24" width="12" height="7"/><rect x="16" y="33" width="12" height="7"/></g><path fill="var(--live)" d="M16 42h28.5a3.5 3.5 0 0 1 0 7H17.6a1.6 1.6 0 0 1-1.6-1.6z"/></svg>LiveRow<span class="alpha">alpha</span></a>
+    <a class="brand" href="/"><svg viewBox="14 14 36 36" aria-hidden="true"><g fill="currentColor"><path d="M16 16.6a1.6 1.6 0 0 1 1.6-1.6h8.8a1.6 1.6 0 0 1 1.6 1.6V22H16z"/><rect x="16" y="24" width="12" height="7"/><rect x="16" y="33" width="12" height="7"/></g><path fill="var(--live)" d="M16 42h28.5a3.5 3.5 0 0 1 0 7H17.6a1.6 1.6 0 0 1-1.6-1.6z"/></svg>LiveRow</a>
     <nav aria-label="Main">
       <a class="wide" href="#how">How it works</a>
       <a class="wide" href="#code">Code</a>
@@ -359,7 +373,11 @@ footer{padding-block:clamp(4rem,7vw,6rem) 3rem;border-top:1px solid var(--line)}
     <div class="hero-side">
       <p class="lead later">Change a row and every screen allowed to see it updates. LiveRow runs in your Cloudflare account with D1 or PostgreSQL, your schema and your access rules. Open source, MIT licensed.</p>
       <div class="ctas later l2">
-        <div class="cmd"><span class="p">$</span><code id="init">npx @liverow/cli@alpha init</code><button type="button" data-copy="init">Copy</button></div>
+        <div class="cmd"><span class="p">$</span><code id="init">npx @liverow/cli init</code><button type="button" data-copy="init">Copy</button></div>
+        <a class="btn solid watch" id="watch" href="/launch.mp4" aria-haspopup="dialog" aria-controls="film">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 2.4a1 1 0 0 1 1.5-.87l9.3 5.6a1 1 0 0 1 0 1.74l-9.3 5.6a1 1 0 0 1-1.5-.87z"/></svg>
+          Watch demo <time datetime="PT1M26S">1:26</time>
+        </a>
         <a class="btn" href="https://github.com/SaeedKhan36/liverow"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.87.87 2.33.67.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>Star on GitHub</a>
       </div>
     </div>
@@ -600,11 +618,11 @@ footer{padding-block:clamp(4rem,7vw,6rem) 3rem;border-top:1px solid var(--line)}
 
 <section id="status" data-tone="light" aria-labelledby="status-title">
   <div class="wrap">
-    <h2 id="status-title">An honest alpha.</h2>
-    <p class="sub">Use it with sample data and internal tools for now. Here is what stands between this release and a stable one.</p>
+    <h2 id="status-title">Project status.</h2>
+    <p class="sub">See which tests and reviews we’ve completed and what’s next.</p>
     <div class="status-grid">
       <div class="col">
-        <h3>Done</h3>
+        <h3>Completed</h3>
         <ul class="checks" id="checks">
           <li class="done"><span class="tick"><svg viewBox="0 0 12 12" fill="none" stroke-width="2" aria-hidden="true"><path d="M2.5 6.5 5 9l4.5-6"/></svg></span>Public repository with private vulnerability reporting</li>
           <li class="done"><span class="tick"><svg viewBox="0 0 12 12" fill="none" stroke-width="2" aria-hidden="true"><path d="M2.5 6.5 5 9l4.5-6"/></svg></span>Maintainer security review, with every finding closed</li>
@@ -613,7 +631,7 @@ footer{padding-block:clamp(4rem,7vw,6rem) 3rem;border-top:1px solid var(--line)}
         </ul>
       </div>
       <div class="col">
-        <h3>Before a stable release</h3>
+        <h3>Planned</h3>
         <ul class="checks">
           <li><span class="tick"></span>An independent security review</li>
           <li><span class="tick"></span>Failure testing on hosted PostgreSQL</li>
@@ -639,7 +657,7 @@ footer{padding-block:clamp(4rem,7vw,6rem) 3rem;border-top:1px solid var(--line)}
     <div class="terminal">
       <div class="bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><span class="url">Terminal</span><span style="width:45px"></span></div>
 <pre id="terminal"><code id="start-cmds"><span class="tl"><span class="c">$</span> mkdir board &amp;&amp; cd board</span>
-<span class="tl"><span class="c">$</span> npx @liverow/cli@alpha init</span>
+<span class="tl"><span class="c">$</span> npx @liverow/cli init</span>
 <span class="tl"><span class="c">$</span> npm pkg set devDependencies.wrangler=4.172.0</span>
 <span class="tl"><span class="c">$</span> npm install &amp;&amp; npm run dev</span></code></pre>
     </div>
@@ -647,17 +665,29 @@ footer{padding-block:clamp(4rem,7vw,6rem) 3rem;border-top:1px solid var(--line)}
 </section>
 </main>
 
+<dialog class="film" id="film" aria-labelledby="film-title">
+  <form method="dialog">
+    <img src="/icon.svg" alt="">
+    <span id="film-title">LiveRow in 86 seconds</span>
+    <button type="submit" aria-label="Close video" autofocus>
+      <svg width="20" height="20" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l12 12M16 4 4 16"/></svg>
+    </button>
+  </form>
+  <video controls playsinline preload="none" poster="/launch.webp" width="1920" height="1080" aria-labelledby="film-title" aria-describedby="film-summary"></video>
+  <p class="sr" id="film-summary">Ana and Ben exchange chat messages. Ben reconnects and sees a missed message. A task board shows how a direct SQL edit reaches both screens. The animation follows a database change through a trigger, a topic version, a Durable Object and a permission check before results reach each viewer over a WebSocket. The video has music and no narration.</p>
+</dialog>
+
 <footer data-tone="dark">
   <div class="wrap foot">
     <div class="foot-about">
       <a class="brand" href="/"><svg viewBox="14 14 36 36" aria-hidden="true"><g fill="currentColor"><path d="M16 16.6a1.6 1.6 0 0 1 1.6-1.6h8.8a1.6 1.6 0 0 1 1.6 1.6V22H16z"/><rect x="16" y="24" width="12" height="7"/><rect x="16" y="33" width="12" height="7"/></g><path fill="var(--live)" d="M16 42h28.5a3.5 3.5 0 0 1 0 7H17.6a1.6 1.6 0 0 1-1.6-1.6z"/></svg>LiveRow</a>
-      <p>Live SQL for Cloudflare Workers, with D1 or PostgreSQL. Open source and in public alpha.</p>
+      <p>Live SQL for Cloudflare Workers, with D1 or PostgreSQL. Open source under the MIT license.</p>
     </div>
     <ul class="ledger" id="ledger" aria-label="Project links">
       <li><a href="https://github.com/SaeedKhan36/liverow" style="--i:0"><span class="name">GitHub</span><span class="where">SaeedKhan36/liverow</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
       <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/docs/integration.md" style="--i:1"><span class="name">Guide</span><span class="where">docs/integration.md</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
       <li><a href="https://www.npmjs.com/package/@liverow/cli" style="--i:2"><span class="name">npm</span><span class="where">@liverow/cli</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
-      <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/CHANGELOG.md" style="--i:3"><span class="name">Changelog</span><span class="where">0.1.0-alpha.3</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
+      <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/CHANGELOG.md" style="--i:3"><span class="name">Changelog</span><span class="where">Release notes</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
       <li><a href="https://github.com/SaeedKhan36/liverow/security" style="--i:4"><span class="name">Report a vulnerability</span><span class="where">private advisory</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
       <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/LICENSE" style="--i:5"><span class="name">License</span><span class="where">MIT</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
     </ul>
