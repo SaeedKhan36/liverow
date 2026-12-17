@@ -422,6 +422,8 @@ else if (command === "check") {
           "observability",
           "workers_dev",
           "preview_urls",
+          // Deployment routes do not bind remote resources in local development.
+          "routes",
           // Where the Worker runs. Not a binding, so it cannot reach remote resources.
           "placement",
         ].includes(k),

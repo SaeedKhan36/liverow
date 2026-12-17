@@ -1,7 +1,8 @@
 # Website
 
-The LiveRow home page and its live demo, served by one Worker at
-https://liverow-site.judiciary-gateway.workers.dev.
+One Worker serves the LiveRow home page and live demo at https://liverow.live
+and https://www.liverow.live. The original
+https://liverow-site.judiciary-gateway.workers.dev address stays enabled for existing links.
 
 The page at `/` shows two real views of a board. Every visitor gets a private
 board named by a random 128-bit ID in the link. The QR code opens the same board
@@ -17,6 +18,10 @@ These boards are public to anyone with the link and must never hold private data
 - The `/api` routes accept same-origin requests only.
 
 ## Run and deploy
+
+The custom domains in `wrangler.json` require an active `liverow.live` zone in
+the Worker's Cloudflare account. Cloudflare manages the web DNS records and TLS
+certificates when the Worker is deployed.
 
 ```sh
 bun run site               # from the repository root, at http://localhost:8787
