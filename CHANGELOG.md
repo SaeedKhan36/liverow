@@ -2,7 +2,10 @@
 
 ## 0.1.0-alpha.3 (unreleased)
 
-- Keep denied queries clear when an older fallback read finishes late.
+- Ignore late fallback reads and denials after a socket reconnects, including after a database restore.
+- Include login refresh in the client's 30-second request timeout and share concurrent signing-key refreshes on the server.
+- Report a failed scheduled run when any room notification fails or exceeds 25 seconds. Continue processing other rooms and persist the recovery cursor.
+- Add read-only PostgreSQL backlog checks to `liverow status`. Both adapters report missing pending log history as unknown and exit with a failure.
 - Honor the exact `sweepTopics` limit, including limits smaller than one database page.
 - Reject invalid CLI options and malformed Wrangler configuration before deployment. Check Git ignore rules before creating local secrets in existing projects.
 - Update starter apps to Wrangler 4.172.0 and audit the generated npm project in CI.

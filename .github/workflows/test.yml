@@ -67,4 +67,4 @@ jobs:
         if: matrix.postgres >= 13
         run: |
           echo 'postgresql://postgres:local-test@localhost:5432/postgres' > "$RUNNER_TEMP/postgres-url"
-          LIVEROW_POSTGRES_URL_FILE="$RUNNER_TEMP/postgres-url" bun run test tests/{adapter,triggers,postgres-cli,postgres-upgrade}.test.ts
+          LIVEROW_POSTGRES_URL_FILE="$RUNNER_TEMP/postgres-url" bun run test tests/{adapter,triggers,postgres-cli,postgres-upgrade,postgres-rehearsal}.test.ts

@@ -32,5 +32,16 @@ is removed when the command finishes. Keep the JSON result with the commit,
 provider, server version and region, and remove the temporary resources when
 the rehearsal is finished.
 
-For a local check, run `bun run test tests/postgres-rehearsal.test.ts`. It uses
-the same Worker and runner with Miniflare and a test PostgreSQL instance.
+## Local failure test
+
+With `LIVEROW_POSTGRES_URL_FILE` unset, run
+`bun run test tests/postgres-rehearsal.test.ts`. This starts disposable
+PostgreSQL and Miniflare instances without a cloud account. The test waits for
+the initial save to be acknowledged before making the direct edit. It then
+locks the test topic table and terminates the Worker database session blocked
+on the backlog read. It repeats the interruption during acknowledgement. Both
+runs must report failure and leave the topic pending. A third sweep must
+succeed, with the writer up to date and the reader denied.
+
+Only the local test injects these failures. The hosted runner does not lock
+tables or terminate sessions.

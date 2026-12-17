@@ -14,7 +14,14 @@ Provision a test Worker, D1 database, Durable Object namespace and any applicati
 
 The minute handler takes on up to 512 pending topics a run, continues a longer backlog where it stopped, isolates notification failures and removes up to 500 expired log and mutation records per table each run. Seven days is the retry retention window. The course Worker also claims and cleans unfinished uploads older than one day.
 
-Set `SYNC_METRICS=1` for structured snapshot logs with viewer counts, query groups and D1 rows read. Use Worker and Durable Object invocation errors, duration, active connections and resource usage from the target account. `npx liverow status --remote` lists topics waiting for their viewers and how long. It exits with 1 when one has waited over five minutes, so a scheduled job can alert on it. Failures are logged as one JSON line each:
+Set `SYNC_METRICS=1` for structured snapshot logs with viewer counts, query groups and D1 rows read. Use Worker and Durable Object invocation errors, duration, active connections and resource usage from the target account. To check the backlog, run `npx liverow status` in the app directory.
+
+- For D1, add `--remote` to check the deployed database. The default checks local D1.
+- For PostgreSQL, set `LIVEROW_DATABASE_URL` to the direct database URL as for `liverow check`. The command uses a read-only transaction and rejects `--remote`.
+
+The command lists up to 20 pending topics and checks the whole backlog. Exit code 1 means a topic has waited over five minutes, its oldest pending log entry is missing, or the check itself failed. A missing entry appears as `waiting unknown  STUCK`. This can happen after log cleanup or a restore. Verify the minute handler and check whether the acknowledgement advances. A newer change on the same topic cannot establish the age of the missing one.
+
+The Worker logs one JSON line per failure.
 
 | `event` | Meaning | Alert when |
 |---|---|---|
@@ -33,7 +40,7 @@ onFailure: (failure, env) =>
   }),
 ```
 
-Each event is sent at most once a minute from each running copy, with the number left out. An alert that fails changes nothing else. From your own `scheduled` handler, pass the context on: `api.scheduled(event, env, ctx)`.
+Each event is sent at most once a minute from each running copy, with the number left out. An alert that fails changes nothing else. In your own `scheduled` handler, call `await api.scheduled(event, env, ctx)` before sending a success ping. A room notification times out after 25 seconds. If any notification fails, the sweep still attempts the other topics, saves its cursor and runs cleanup, then rejects. Let the rejection propagate so the scheduler records the failed run.
 
 For email with no mail server, use a free [healthchecks.io](https://healthchecks.io) check (period 1 minute, grace 5 minutes). Ping its `/fail` address from `onFailure`, and its plain address after each successful `api.scheduled`. You are then emailed on a failure, and when the schedule stops. `liverow-realtest/app/alerts.ts` does this, waits ten quiet minutes before reporting healthy again, and also reports topics waiting over five minutes.
 

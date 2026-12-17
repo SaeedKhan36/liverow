@@ -247,3 +247,19 @@ export default { async fetch(r) { try { return Response.json(await login(r)); } 
     await mf.dispose();
   }
 });
+
+test("concurrent logins share one signing-key fetch on startup and rotation", async () => {
+  vi.useFakeTimers();
+  const load = vi.fn()
+    .mockResolvedValueOnce(Response.json({ keys: [pairs.r1.jwk] }))
+    .mockResolvedValueOnce(Response.json({ keys: [pairs.e1.jwk] }));
+  vi.stubGlobal("fetch", load);
+  const remote = jwtLogin({ issuer, audience, keys: issuer + "keys" });
+  for (const [kid, alg] of [["r1", "RS256"], ["e1", "ES256"]]) {
+    const signed = "Bearer " + await token(claims(), { alg, kid }, kid);
+    const users = await Promise.all(Array.from({ length: 10 }, () => ask(remote, signed)));
+    expect(users.every((user) => user.id === "user-1")).toBe(true);
+    await vi.advanceTimersByTimeAsync(31000);
+  }
+  expect(load).toHaveBeenCalledTimes(2);
+});

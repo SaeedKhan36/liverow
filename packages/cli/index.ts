@@ -21,7 +21,7 @@ liverow generate   write tracking migrations from sync.config.ts
 liverow check      compare rules, migrations and the database (--remote reads the deployed one)
 liverow dev        run locally and watch for changes
 liverow deploy     check, show the plan, ask, then migrate and deploy (--plan stops before, --yes skips asking)
-liverow status     list topics waiting for viewers (--remote)
+liverow status     list pending topics (--remote for D1, LIVEROW_DATABASE_URL for PostgreSQL)
 liverow restore    return remote D1 to --timestamp or --bookmark and tell viewers
 Add --project <folder> to run elsewhere.`);
   process.exit(command ? 0 : 1);
@@ -183,7 +183,10 @@ function wrangler(argv: string[], capture = false) {
   if (proc.status !== 0) throw Error("Wrangler failed: " + argv[0]);
   return proc.stdout ?? "";
 }
-if (["check", "dev", "deploy", "status", "restore"].includes(command)) {
+if (
+  ["check", "dev", "deploy", "status", "restore"].includes(command) &&
+  !(usesPostgres && command === "status")
+) {
   const version = wrangler(["--version"], true).trim();
   const [major, minor] = version.split(".").map(Number);
   if (major !== 4 || !Number.isInteger(minor) || minor < 154)
@@ -257,6 +260,10 @@ if (usesPostgres) {
         wrangler(["deploy", "--config", configFile]);
       }
     }
+  } else if (command === "status") {
+    if (args.includes("--remote"))
+      throw Error("--remote selects a D1 target. Set LIVEROW_DATABASE_URL for PostgreSQL");
+    process.exitCode = await postgres.status();
   } else if (command === "dev") {
     const name =
       "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_" +
@@ -271,7 +278,7 @@ if (usesPostgres) {
     wrangler(["dev", "--local", "--config", configFile, "--test-scheduled"]);
   } else
     throw Error(
-      "With PostgreSQL this command supports generate, check, dev and deploy",
+      "With PostgreSQL this command supports generate, check, status, dev and deploy",
     );
 } else if (command === "generate") generate();
 else if (command === "check") {

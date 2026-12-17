@@ -415,11 +415,29 @@ async function backlog(env: Env, set?: string | null) {
   return ((await res.json()) as { topic: string | null }).topic;
 }
 async function notify(env: Env, topic: string, version: number) {
-  const res = await env.ROOMS.get(env.ROOMS.idFromName(topic)).fetch(
-    "https://room/notify",
-    { method: "POST", body: JSON.stringify({ topic, version }) },
-  );
-  if (!res.ok) throw Error("Room notification failed");
+  const room = env.ROOMS.get(env.ROOMS.idFromName(topic));
+  // Leave time to report failures in waitUntil, even if the room never answers.
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(Error("Room notification timed out"));
+    }, 25000);
+  });
+  try {
+    const res = await Promise.race([
+      room.fetch("https://room/notify", {
+        method: "POST",
+        body: JSON.stringify({ topic, version }),
+        signal: controller.signal,
+      }),
+      timeout,
+    ]);
+    if (!res.ok) throw Error("Room notification failed");
+  } finally {
+    clearTimeout(timer!);
+  }
 }
 const enc = new TextEncoder();
 const base = (b: Uint8Array) =>
@@ -696,13 +714,19 @@ export function engine<E extends Env>(app: App<E>) {
           error,
           topic === undefined ? {} : { topic },
         );
+      let failures = 0;
       try {
-        await sweep(env, failed);
+        await sweep(env, (error, topic) => {
+          failures++;
+          failed(error, topic);
+        });
       } catch (error) {
         // The whole check failed, for example because the database is down.
         failed(error);
         throw error;
       }
+      // Finish the page, persist progress and clean up before failing the heartbeat.
+      if (failures) throw Error("Room notifications failed: " + failures);
     },
   };
 }

@@ -126,6 +126,18 @@ export async function rehearsePostgres(
     return rows[0]?.value;
   };
 
+  async function waitForAck() {
+    const ackDeadline = performance.now() + 10000;
+    for (;;) {
+      const { rows } = await db.query<{ pending: boolean }>(
+        "SELECT version>acked AS pending FROM _sync_topic WHERE topic=$1", [topic],
+      );
+      if (rows[0]?.pending === false) break;
+      if (performance.now() >= ackDeadline) throw Error("Topic remained pending after recovery");
+      await pause(250);
+    }
+  }
+
   await db.query("INSERT INTO liverow_rehearsal(id) VALUES ($1)", [id]);
   try {
     const writer = await connect("writer");
@@ -144,6 +156,8 @@ export async function rehearsePostgres(
     await save("writer", 500, crypto.randomUUID(), true);
     if (await readValue() !== 1) throw Error("A refused, retried, or failed save changed the database");
 
+    // A notification still draining from the save could mask a broken sweep.
+    await waitForAck();
     const start = performance.now();
     await db.query("UPDATE liverow_rehearsal SET value=2, reader=false WHERE id=$1", [id]);
     await afterDirectWrite?.();
@@ -158,15 +172,7 @@ export async function rehearsePostgres(
     writer.ws.close(1000);
     const reconnected = await connect("writer");
     await reconnected.wait("reconnected result", valueIs(2));
-    const ackDeadline = performance.now() + 10000;
-    for (;;) {
-      const { rows } = await db.query<{ pending: boolean }>(
-        "SELECT version>acked AS pending FROM _sync_topic WHERE topic=$1", [topic],
-      );
-      if (rows[0]?.pending === false) break;
-      if (performance.now() >= ackDeadline) throw Error("Topic remained pending after recovery");
-      await pause(250);
-    }
+    await waitForAck();
     return { liveSave: true, singleApply: true, rollback: true, revoked: true, recoveryMs, reconnected: true };
   } finally {
     for (const ws of sockets) ws.close(1000);

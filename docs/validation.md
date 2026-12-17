@@ -1,6 +1,29 @@
 # Production validation record
 
-## 2026-12-17 · 0.1.0-alpha.3 candidate
+## 2026-12-17 · Recovery and monitoring
+
+The alpha.3 working tree based on `bc42a62` fixed a recovery run that reported
+success when a room failed. See the [local failure report](evidence/2026-12-17-local-recovery.md)
+for the interruption procedure, observed results and reproduction commands.
+
+- A 100-second run per database completed 5,720 randomized actions across local D1 and PostgreSQL. A separate copy with notifications deliberately disabled failed in its first round.
+- Client regressions cover late HTTP results and denials after a socket reconnects and closes, plus a stalled login refresh. Server tests cover concurrent signing-key requests.
+- The CLI checks all pending topics in one read-only statement on either database. Tests cover missing log history, a stale topic beyond the first 20 and recovery after acknowledgement.
+
+| Check | Result |
+|---|---|
+| TypeScript and test suite | Passed, 98 tests passed and 3 skipped by database selection or environment |
+| Chromium | All 14 tests passed across four examples |
+| PostgreSQL | 18 passed per version on 13.23, 15.20, 17.12 and 18.7. The separate rejection test passed on 12.22 |
+| Upgrade rehearsals | Passed from `75fb628`, `v0.1.0-alpha.1` and `6e64e9f` |
+| Starter and guide | Packaged CLI passed on Node.js 22.13.0 and 22.22.1, including a deploy dry run. Two-window guide passed |
+| Dependencies and secrets | Bun audit found no advisories. Fresh npm starter passed the high-severity audit. Gitleaks found no leaks in the source snapshot or history through `bc42a62` |
+| Packages | Built all seven alpha.3 tarballs and verified their SHA-256 checksums locally |
+
+All infrastructure for these checks was local. The [production plan](roadmap.md)
+still requires hosted validation and independent review.
+
+## 2026-12-17 · Earlier 0.1.0-alpha.3 candidate
 
 Local checks on Linux, based on `77d96c0`, with Bun 1.4.4, Node.js 22.22.1
 and Wrangler 4.172.0. The packaged CLI was also tested on Node.js 22.13.0.

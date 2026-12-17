@@ -83,6 +83,24 @@ test("generates, checks and drops PostgreSQL tracking", async () => {
   expect((await db.query("SELECT topic FROM _sync_topic")).rows).toEqual([
     { topic: "odd:35" },
   ]);
+  expect(() => cli("status", { LIVEROW_DATABASE_URL: "" })).toThrow(/LIVEROW_DATABASE_URL/);
+  expect(() => cli("status", {}, "--remote")).toThrow(/D1 target/);
+  expect(cli("status")).toMatch(/odd:35  version 1  handled 0  waiting [0-9]+s/);
+  const stuck = (pattern: RegExp) => {
+    try {
+      cli("status");
+      throw Error("Expected a nonzero status");
+    } catch (error) {
+      expect(error).toMatchObject({ status: 1 });
+      expect(String((error as { stdout: Buffer }).stdout)).toMatch(pattern);
+    }
+  };
+  await db.query("UPDATE _sync_log SET created_at=now()-interval '10 minutes'");
+  stuck(/waiting [0-9]+s  STUCK/);
+  await db.query("DELETE FROM _sync_log");
+  stuck(/waiting unknown  STUCK/);
+  await db.query("UPDATE _sync_topic SET acked=version");
+  expect(cli("status")).toContain("Pending topics 0");
   // A changed rule needs a new migration, before and after it is written.
   config({
     tasks: { ...tasks, topics: ["team:{team}", "all"] },

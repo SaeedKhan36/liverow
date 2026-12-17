@@ -8,13 +8,33 @@ function query(run: Run, where: string, sql: string): Row[] {
   const args = ["d1", "execute", "DB", where, "--command", sql, "--json"];
   return JSON.parse(run(args)).at(-1).results;
 }
+// Read one snapshot. Window functions cover the full backlog before limiting output.
+// If cleanup removed the first unacknowledged change, a later one cannot prove freshness.
+export function statusSql(database: "d1" | "postgres") {
+  const seconds = (column: string) => database === "postgres"
+    ? `floor(extract(epoch FROM ${column}))`
+    : column;
+  const now = database === "postgres" ? seconds("now()") : "unixepoch()";
+  const since = seconds("l.created_at");
+  return `WITH pending_topics AS (
+    SELECT t.topic,t.version,t.acked,${since} AS since,
+      COUNT(*) OVER () AS pending,
+      SUM(CASE WHEN l.created_at IS NULL OR ${since}<${now}-300 THEN 1 ELSE 0 END) OVER () AS stuck
+    FROM _sync_topic t LEFT JOIN _sync_log l ON l.topic=t.topic AND l.version=t.acked+1
+    WHERE t.version>t.acked
+    ORDER BY t.topic LIMIT 20
+  )
+  SELECT m.epoch,${now} AS now,
+    (SELECT COUNT(*) FROM _sync_log) AS log,
+    (SELECT ${seconds("created_at")} FROM _sync_log ORDER BY id DESC LIMIT 1) AS newest,
+    p.topic,p.version,p.acked,p.since,p.pending,p.stuck
+  FROM _sync_meta m LEFT JOIN pending_topics p ON TRUE ORDER BY p.topic`;
+}
 export function status(run: Run, remote: boolean) {
-  const where = remote ? "--remote" : "--local";
-  const [meta] = query(
-    run,
-    where,
-    "SELECT epoch,(SELECT COUNT(*) FROM _sync_topic WHERE version>acked) pending,(SELECT MAX(id)-MIN(id)+1 FROM _sync_log) log,(SELECT created_at FROM _sync_log ORDER BY id DESC LIMIT 1) newest,unixepoch() now FROM _sync_meta",
-  );
+  return printStatus(query(run, remote ? "--remote" : "--local", statusSql("d1")));
+}
+export function printStatus(rows: Row[]) {
+  const [meta] = rows;
   if (!meta) throw Error("No LiveRow tables found. Apply migrations first");
   const ago = (at: number) => Math.max(0, Number(meta.now) - at);
   console.log("Epoch          " + meta.epoch);
@@ -23,30 +43,20 @@ export function status(run: Run, remote: boolean) {
     "Last change    " +
       (meta.newest === null ? "none" : ago(Number(meta.newest)) + "s ago"),
   );
-  console.log("Pending topics " + meta.pending);
+  console.log("Pending topics " + (meta.pending ?? 0));
   if (!meta.pending) return 0;
-  const rows = query(
-    run,
-    where,
-    "SELECT t.topic,t.version,t.acked,(SELECT MIN(created_at) FROM _sync_log l WHERE l.topic=t.topic AND l.version>t.acked) since FROM _sync_topic t WHERE t.version>t.acked ORDER BY t.topic LIMIT 20",
-  );
-  // Alert across the whole backlog, including topics beyond the displayed first page.
-  const [health] = query(
-    run,
-    where,
-    "SELECT EXISTS(SELECT 1 FROM _sync_log l JOIN _sync_topic t ON t.topic=l.topic WHERE t.version>t.acked AND l.version>t.acked AND l.created_at<unixepoch()-300) stuck",
-  );
-  const stuck = Number(health.stuck);
+  console.log("Stuck topics   " + meta.stuck);
   for (const row of rows) {
-    const age = row.since === null ? 0 : ago(Number(row.since));
+    const age = row.since === null ? null : ago(Number(row.since));
+    const waiting = age === null ? "unknown" : age + "s";
     console.log(
-      `  ${row.topic}  version ${row.version}  handled ${row.acked}  waiting ${age}s${age > 300 ? "  STUCK" : ""}`,
+      `  ${row.topic}  version ${row.version}  handled ${row.acked}  waiting ${waiting}${age === null || age > 300 ? "  STUCK" : ""}`,
     );
   }
   if (Number(meta.pending) > rows.length)
     console.log("  and " + (Number(meta.pending) - rows.length) + " more");
   // Lets a scheduled job alert on the exit code.
-  return stuck ? 1 : 0;
+  return Number(meta.stuck) ? 1 : 0;
 }
 export async function restore(run: Run, args: string[], target: string) {
   const option = (name: string) => {

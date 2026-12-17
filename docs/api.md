@@ -11,7 +11,7 @@ Generated insert, update and delete triggers advance each distinct affected topi
 Register queries and mutations by name on an `App`. Export `engine(app)` as the Worker and a class extending `makeRoom(app)` as the Durable Object. Bind `DB`, `ROOMS`, and a secret `SYNC_SECRET` of at least 32 characters. Set the minute cron trigger.
 
 - `authenticate(request, env)` returns a trusted principal ID and a finite session expiry in Unix milliseconds. Use a distinct guest ID for public reads. Give independently writing guests distinct identities for mutation deduplication.
-- `jwtClaims` and `jwtLogin` honor verification permissions declared by the provider's JWK. A fetch of remote keys times out after ten seconds. During a provider outage, previously fetched keys can be used for up to one hour after the last successful fetch.
+- `jwtClaims` and `jwtLogin` honor verification permissions declared by the provider's JWK. Concurrent login attempts share an in-progress signing-key refresh. A fetch of remote keys times out after ten seconds. During a provider outage, previously fetched keys can be used for up to one hour after the last successful fetch.
 - `liveQuery` takes an argument parser, topic function, template, declared tables, query revision, access SQL, named audience projections and an optional limit. Include tables consulted by access SQL in `reads`.
 - SQL statements are tuples containing SQL followed by bound values. Access SQL receives the validated args and distinct connected principal IDs. It returns at most one row per principal with columns `user`, `audience` and optional `expires` in Unix milliseconds. A missing row denies access. Put time-dependent membership expiry in this row so the room can arm its alarm.
 - Each audience builds a fixed statement or batch. A single statement returns rows. Multiple statements return one row array per statement. The default total row limit is 200 and the serialized data limit is 256 KiB. Add a deterministic order and cursor for pagination. Bump `revision` when query semantics or fields change.
@@ -55,8 +55,9 @@ const client = createClient<BoardApi>();
 
 `createClient()` uses the page origin. `watch(name, args, callback)` returns an unsubscribe function. `get(name, args)` returns a stable snapshot for external-store subscriptions. `mutate(name, args, mutationId?)` issues a normal HTTP write. The client keeps subscriptions in memory, shares sockets by topic, retries with jitter, and switches to 15-second HTTP reads after repeated socket failures.
 
-Once sent, an HTTP request has 30 seconds to return its response. If a save
-times out, use the same mutation ID when retrying an uncertain outcome.
+Each HTTP attempt has 30 seconds for the `headers` callback, request and response
+together. If the callback finishes after the deadline, the client discards its
+result. If a sent save times out, retry with the same mutation ID.
 
 ```tsx
 import { createClient } from "@liverow/client";

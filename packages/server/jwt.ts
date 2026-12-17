@@ -54,6 +54,23 @@ export function jwtClaims(options: JwtOptions) {
   let cached: Jwk[] = typeof options.keys === "string" ? [] : options.keys.keys;
   let loaded = 0,
     tried = 0;
+  let refreshing: Promise<void> | undefined;
+  async function refresh(url: string) {
+    try {
+      // A redirect is not followed, so it cannot point at someone else's keys.
+      const res = await fetch(url, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) throw Error("HTTP " + res.status);
+      const next = ((await res.json()) as { keys?: Jwk[] }).keys;
+      if (!Array.isArray(next)) throw Error("No keys in reply");
+      cached = next;
+      loaded = Date.now();
+    } catch {
+      console.error(JSON.stringify({ event: "sync.login_keys_refresh_failed" }));
+    }
+  }
   async function find(kid: unknown) {
     const match = () =>
       cached.filter(
@@ -71,25 +88,17 @@ export function jwtClaims(options: JwtOptions) {
       const age = Date.now() - loaded;
       // A new key is picked up soon, but unknown IDs and outages cannot cause a request each time.
       if (
+        !refreshing &&
         (age > refreshAfter || !match()) &&
         Date.now() - tried > (cached.length ? 30000 : 5000)
       ) {
         tried = Date.now();
-        try {
-          // A redirect is not followed, so it cannot point at someone else's keys.
-          const res = await fetch(options.keys, {
-            redirect: "manual",
-            signal: AbortSignal.timeout(10000),
-          });
-          if (!res.ok) throw Error("HTTP " + res.status);
-          const next = ((await res.json()) as { keys?: Jwk[] }).keys;
-          if (!Array.isArray(next)) throw Error("No keys in reply");
-          cached = next;
-          loaded = Date.now();
-        } catch {
-          console.error(JSON.stringify({ event: "sync.login_keys_refresh_failed" }));
-        }
+        refreshing = refresh(options.keys).finally(() => {
+          refreshing = undefined;
+        });
       }
+      // Cold starts and new signing keys can bring many valid requests at once.
+      if (refreshing) await refreshing;
       if (!cached.length || Date.now() - loaded > maxKeyAge)
         throw Error("Login keys unavailable");
     }

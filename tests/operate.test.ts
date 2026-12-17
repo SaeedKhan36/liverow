@@ -2,29 +2,6 @@ import { expect, test, vi } from "vitest";
 import { status } from "../packages/cli/operate";
 import { DatabaseSync } from "node:sqlite";
 
-test("status alerts for stuck topics beyond the displayed page", () => {
-  const output = vi.spyOn(console, "log").mockImplementation(() => {});
-  const queries: string[] = [];
-  try {
-    const run = (args: string[]) => {
-      const sql = args[args.indexOf("--command") + 1];
-      queries.push(sql);
-      const results = sql.startsWith("SELECT EXISTS(")
-        ? [{ stuck: 1 }]
-        : sql.includes("SELECT epoch")
-          ? [{ epoch: "test", pending: 21, log: 21, newest: 1000, now: 1000 }]
-          : Array.from({ length: 20 }, (_, i) => ({
-              topic: String(i), version: 1, acked: 0, since: 999,
-            }));
-      return JSON.stringify([{ results }]);
-    };
-    expect(status(run, false)).toBe(1);
-    expect(queries.find((sql) => sql.startsWith("SELECT EXISTS("))).not.toContain("LIMIT");
-  } finally {
-    output.mockRestore();
-  }
-});
-
 test("status SQL detects an old unacknowledged change and clears after acknowledgement", () => {
   const db = new DatabaseSync(":memory:");
   const output = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -40,7 +17,18 @@ test("status SQL detects an old unacknowledged change and clears after acknowled
     }
     const run = (args: string[]) => JSON.stringify([{ results: db.prepare(args[args.indexOf("--command") + 1]).all() }]);
     expect(status(run, false)).toBe(1);
+    expect(output).toHaveBeenCalledWith("  and 1 more");
+    expect(output).toHaveBeenCalledWith("Stuck topics   1");
+    db.exec("DELETE FROM _sync_log WHERE topic='20'");
+    expect(status(run, false)).toBe(1);
     db.exec("UPDATE _sync_topic SET acked=version WHERE topic='20'");
+    expect(status(run, false)).toBe(0);
+    db.exec(`DELETE FROM _sync_log WHERE topic='00';
+      UPDATE _sync_topic SET version=3 WHERE topic='00';
+      INSERT INTO _sync_log(topic,version,created_at) VALUES('00',3,unixepoch());`);
+    expect(status(run, false)).toBe(1);
+    expect(output).toHaveBeenCalledWith(expect.stringMatching(/00 .*waiting unknown/));
+    db.exec("UPDATE _sync_topic SET acked=2 WHERE topic='00'");
     expect(status(run, false)).toBe(0);
   } finally {
     output.mockRestore();

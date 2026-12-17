@@ -26,7 +26,7 @@ Open http://localhost:8787 in two windows. Then follow [Add live data to an app]
 | `liverow dev` | Run locally and rebuild on changes |
 | `liverow check` | Compare rules, migrations and the database (`--remote` for the deployed one) |
 | `liverow deploy` | Check, show the plan, ask, then migrate and deploy (`--plan`, `--yes`) |
-| `liverow status` | List topics waiting for viewers (`--remote`) |
+| `liverow status` | Check the backlog on D1 (local or `--remote`) or PostgreSQL (`LIVEROW_DATABASE_URL`) |
 | `liverow restore` | Return D1 to `--timestamp` or `--bookmark` and tell viewers |
 
 Needs Node.js 22.13 or newer. It runs Wrangler 4.154 to 4.172 from your project.

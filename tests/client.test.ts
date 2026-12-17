@@ -379,3 +379,61 @@ test("a delayed fallback read cannot restore data after a ticket denial", async 
   expect(client.get("q", {})).toEqual({ status: "denied", data: undefined });
   stop();
 });
+
+test.each([200, 403])("an old HTTP %i cannot supersede a reconnected socket after it closes", async (code) => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  let resolveRead!: (r: Response) => void;
+  let tickets = 0;
+  vi.stubGlobal("fetch", async (url: URL) => {
+    if (url.pathname.endsWith("/read"))
+      return new Promise<Response>((resolve) => { resolveRead = resolve; });
+    if (++tickets === 2 || tickets === 3) return new Response(null, { status: 503 });
+    return Response.json({ topic: "x", ticket: "t" });
+  });
+  const client = createClient("http://localhost");
+  const stop = client.watch("q", {}, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  Socket.all[0].close();
+  await vi.advanceTimersByTimeAsync(5000);
+  const next = Socket.all[1];
+  next.onopen?.();
+  next.push({ epoch: "restored", version: 1, data: [1] });
+  next.close();
+  resolveRead(Response.json({ epoch: "before", version: 9, data: [9] }, { status: code }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(client.get("q", {})).toEqual({ status: "reconnecting", data: [1] });
+  stop();
+});
+
+test("a stalled login times out without sending a late save", async () => {
+  vi.useFakeTimers();
+  const send = vi.fn(async () => Response.json({}));
+  vi.stubGlobal("fetch", send);
+  let finish!: (headers: Record<string, string>) => void;
+  const client = createClient({
+    base: "http://localhost",
+    headers: () => new Promise((resolve) => { finish = resolve; }),
+  });
+  const failed = vi.fn();
+  void client.mutate("add", {}).catch(failed);
+  await vi.advanceTimersByTimeAsync(30001);
+  expect(failed).toHaveBeenCalledOnce();
+  finish({ Authorization: "Bearer late" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(send).not.toHaveBeenCalled();
+});
+
+test("a login provider rejecting with null still lets the client retry", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Socket);
+  const headers = vi.fn().mockRejectedValueOnce(null).mockResolvedValue({});
+  vi.stubGlobal("fetch", async () => Response.json({ topic: "x", ticket: "t" }));
+  const client = createClient({ base: "http://localhost", headers });
+  const stop = client.watch("q", {}, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(client.get("q", {}).status).toBe("reconnecting");
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(Socket.all).toHaveLength(1);
+  stop();
+});

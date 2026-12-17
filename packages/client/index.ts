@@ -91,10 +91,20 @@ export function createClient<A extends Shape = Shape>(
   const entries = new Map<string, Entry>(),
     rooms = new Map<string, Channel>();
   async function request<T>(path: string, body: unknown) {
-    const credentials = await headers?.();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30000);
     try {
+      // Login refresh shares the request deadline. A late token must never send a timed-out save.
+      const credentials = headers
+        ? await Promise.race([
+            headers(),
+            new Promise<never>((_, reject) => {
+              controller.signal.addEventListener(
+                "abort", () => reject(controller.signal.reason), { once: true },
+              );
+            }),
+          ])
+        : undefined;
       const response = await fetch(new URL("/sync/" + path, base), {
         method: "POST",
         credentials: "include",
@@ -162,7 +172,7 @@ export function createClient<A extends Shape = Shape>(
       try {
         ({ response: res, value: result } = await request("mutate", body));
       } catch (error) {
-        const status = (error as { status?: number }).status ?? 0;
+        const status = (error as { status?: number } | null)?.status ?? 0;
         // Refused for good, or out of time. Otherwise the save may have happened, so ask again.
         const wait = Math.min(5000, 500 * 2 ** attempt) * spread();
         if (
@@ -265,7 +275,7 @@ export function createClient<A extends Shape = Shape>(
         e.room === c &&
         socket === c.socket &&
         c.socket?.readyState !== 1 &&
-        [401, 403].includes((err as any).status)
+        [401, 403].includes((err as any)?.status)
       )
         update(e, "denied");
     }
@@ -305,7 +315,7 @@ export function createClient<A extends Shape = Shape>(
         if (e.view.status === "denied") update(e, "reconnecting");
         return ticket;
       } catch (err) {
-        if (![401, 403].includes((err as any).status)) throw err;
+        if (![401, 403].includes((err as any)?.status)) throw err;
         update(e, "denied");
       }
     }
@@ -391,6 +401,8 @@ export function createClient<A extends Shape = Shape>(
           return;
         }
         if (m.type === "result" || m.type === "current") {
+          // An older fallback may finish after this socket has already disconnected again.
+          delete sub.pollId;
           c.attempts = 0;
           clearInterval(c.poll);
           c.poll = undefined;
@@ -447,7 +459,7 @@ export function createClient<A extends Shape = Shape>(
       else send(c, e);
     } catch (err) {
       if (entries.get(e.key) !== e) return;
-      const status = (err as any).status;
+      const status = (err as any)?.status;
       if (status === 403 || status === 401) {
         update(e, "denied");
         e.timer = setTimeout(() => attach(e), 30000 * spread());
