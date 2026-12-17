@@ -51,3 +51,23 @@ test("boards reject malformed IDs and the API limits each address", async ({ req
   for (let i = 0; i < 24; i++) statuses.push((await post("/api/sql", { board: "B".repeat(22) })).status());
   expect(statuses).toContain(429);
 });
+
+test("scrolling through how it works drives the diagram, on desktop and phones", async ({ browser }) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const page = await browser.newPage({ viewport });
+    await page.goto(url);
+    await expect(page.locator("html")).toHaveAttribute("data-tone", "light");
+    for (const n of ["1", "2", "3", "4"]) {
+      await page.evaluate((n) => {
+        const step = document.querySelector<HTMLElement>(`.step[data-step="${n}"]`)!;
+        scrollTo(0, step.getBoundingClientRect().top + scrollY - innerHeight * 0.55);
+      }, n);
+      await expect(page.locator("#diagram")).toHaveAttribute("data-step", n);
+      await expect(page.locator(`.step[data-step="${n}"]`)).toHaveClass(/on/);
+      // The page turns dark while the story is on screen.
+      await expect(page.locator("html")).toHaveAttribute("data-tone", "dark");
+    }
+    expect(await page.evaluate(() => scrollX)).toBe(0);
+    await page.close();
+  }
+});
