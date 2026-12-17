@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LiveRow: live SQL queries for Cloudflare Workers</title>
+<meta name="description" content="Change a row and every screen that can see it updates. Open-source live queries for Cloudflare Workers with D1 or PostgreSQL. MIT licensed alpha.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://liverow-site.judiciary-gateway.workers.dev/">
+<meta property="og:title" content="LiveRow: live SQL queries for Cloudflare Workers">
+<meta property="og:description" content="Change a row and every screen that can see it updates. Try a live board on two devices.">
+<meta property="og:image" content="https://liverow-site.judiciary-gateway.workers.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://liverow-site.judiciary-gateway.workers.dev/og.png">
+<meta name="twitter:image:alt" content="Two LiveRow boards showing the same card move at the same time">
+<meta name="theme-color" content="#ECEEF3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D0F15" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#ECEEF3;--ink:#13151D;--slate:#555B6F;--rule:#CBD0DC;--raised:#F7F8FB;
+  --ava:#6A47E6;--ben:#B44708;--well:#08090D;--bad:#B42318;
+  --sans:"Schibsted Grotesk",ui-sans-serif,system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --wide:78rem;--text:44rem;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#0D0F15;--ink:#E9EBF2;--slate:#9BA1B5;--rule:#262A37;--raised:#141720;
+  --ava:#A78BFA;--ben:#FB923C;--well:#06070A;--bad:#F97066;color-scheme:dark}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 17px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.22em}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--ava);outline-offset:3px;border-radius:2px}
+.wrap{max-width:var(--wide);margin-inline:auto;padding-inline:clamp(16px,4vw,40px)}
+p{margin:0 0 1rem;max-width:var(--text)}
+code,pre{font-family:var(--mono)}
+
+/* Top */
+.top{display:flex;align-items:center;gap:1.75rem;padding-block:1.25rem}
+.mark{display:flex;align-items:center;gap:.6rem;font-weight:800;font-size:1.2rem;letter-spacing:-.03em;text-decoration:none;margin-right:auto}
+.mark img{width:28px;height:28px}
+.top nav{display:flex;gap:1.5rem;font-weight:500}
+.top nav a{text-decoration:none}
+.top nav a:hover{text-decoration:underline}
+
+/* Hero */
+.hero{padding-block:clamp(2rem,5vw,4rem) 2.5rem}
+h1{font-weight:800;font-size:clamp(2.6rem,6.2vw,5rem);line-height:.98;letter-spacing:-.045em;margin:0 0 1.5rem;max-width:14ch;text-wrap:balance}
+.lead{font-size:clamp(1.1rem,1.5vw,1.25rem);line-height:1.5;color:var(--slate);max-width:38rem;margin-bottom:1.75rem}
+@media (min-width:1100px){
+  .hero{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:3rem;align-items:end}
+  .hero h1{margin:0}
+  .hero .lead{font-size:1.15rem}
+}
+.lead strong{color:var(--ink);font-weight:500}
+.actions{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
+.cmd{display:flex;align-items:center;gap:.25rem;background:var(--raised);border:1px solid var(--rule);border-radius:10px;padding:.35rem .35rem .35rem 1rem;font:500 .95rem var(--mono);max-width:100%}
+.cmd code{white-space:nowrap;overflow-x:auto}
+.btn{font:500 1rem var(--sans);border-radius:8px;padding:.6rem 1rem;border:1px solid var(--ink);background:var(--ink);color:var(--paper);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:.5rem;line-height:1.2}
+.btn:hover{text-decoration:none;opacity:.88}
+.btn.line{background:transparent;color:var(--ink);border-color:var(--rule)}
+.btn.line:hover{border-color:var(--ink);opacity:1}
+.btn.small{font-size:.9rem;padding:.4rem .7rem}
+.btn:disabled{opacity:.5;cursor:progress}
+
+/* The two screens */
+.stage{padding-bottom:clamp(3rem,7vw,5rem)}
+.how-to{display:flex;flex-wrap:wrap;gap:.5rem 2rem;align-items:baseline;margin-bottom:1rem;color:var(--slate)}
+.screens{display:grid;grid-template-columns:1fr 1fr;gap:clamp(12px,1.6vw,20px)}
+.screen{border-radius:14px;background:var(--well);overflow:hidden;border-top:4px solid var(--c);box-shadow:0 1px 0 var(--rule),0 30px 60px -30px color-mix(in srgb,var(--c) 45%,transparent)}
+.screen header{display:flex;align-items:center;gap:.6rem;padding:.7rem 1rem;color:#C9CDDA;font-size:.9rem;border-bottom:1px solid rgba(255,255,255,.07)}
+.dot{width:22px;height:22px;border-radius:50%;background:var(--c);color:#0B0C10;display:grid;place-items:center;font-weight:800;font-size:.75rem}
+.screen header span:last-child{margin-left:auto;color:#7D8397}
+.screen iframe{display:block;width:100%;height:clamp(520px,62vh,680px);border:0;background:var(--well)}
+/* The frames are always dark, so they use the board's own colours. */
+.ava{--c:#A78BFA}.ben{--c:#FB923C}
+.how-to h2{font-size:1.15rem;letter-spacing:-.01em;margin:0;max-width:none}
+.under{display:grid;grid-template-columns:1fr auto;gap:1.5rem 3rem;align-items:start;margin-top:1.5rem}
+.sql p{color:var(--slate);margin:.75rem 0 0;max-width:34rem;min-height:3.1em}
+.sql p[data-tone="bad"]{color:var(--bad)}
+.phone{display:flex;gap:1rem;align-items:center;max-width:24rem}
+#qr{width:96px;height:96px;flex:none;padding:8px;background:#fff;border-radius:8px;color:#000}
+#qr svg{display:block;width:100%;height:100%}
+.phone p{margin:0;color:var(--slate);font-size:.95rem}
+.phone strong{display:block;color:var(--ink);font-weight:700}
+.only-small{display:none}
+
+/* Sections */
+section{border-top:1px solid var(--rule);padding-block:clamp(3rem,6vw,4.5rem)}
+h2{font-weight:800;font-size:clamp(1.7rem,3vw,2.3rem);letter-spacing:-.03em;line-height:1.1;margin:0 0 1rem;max-width:22ch}
+.intro{color:var(--slate);margin-bottom:2.5rem}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:2.5rem;counter-reset:step}
+.steps li{counter-increment:step}
+.steps li::before{content:counter(step);display:block;font-weight:800;font-size:2.6rem;line-height:1;letter-spacing:-.04em;color:var(--rule);margin-bottom:.75rem}
+.steps h3{font-size:1.15rem;margin:0 0 .4rem;letter-spacing:-.01em}
+.steps p{color:var(--slate);margin:0}
+.code{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:1.25rem}
+.file{min-width:0}
+.file h3{font:500 .9rem var(--mono);color:var(--slate);margin:0 0 .5rem}
+pre{margin:0;background:var(--raised);border:1px solid var(--rule);border-radius:10px;padding:1.1rem 1.2rem;overflow-x:auto;font-size:.86rem;line-height:1.6}
+.k{color:var(--ava)}.s{color:var(--ben)}.c{color:var(--slate)}
+.facts{width:100%;border-collapse:collapse}
+.facts th,.facts td{text-align:left;padding:.85rem 1.25rem .85rem 0;border-bottom:1px solid var(--rule);vertical-align:top}
+.facts th{font-weight:500;color:var(--slate);font-size:.9rem}
+.facts td:first-child{font-weight:700;white-space:nowrap}
+.table{overflow-x:auto}
+.table table{min-width:40rem}
+.note{color:var(--slate);font-size:.95rem;margin-top:1rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:2.5rem}
+.two ul{margin:0;padding-left:1.1rem;color:var(--slate)}
+.two li{margin-bottom:.4rem}
+.two h3{font-size:1.15rem;margin:0 0 .6rem}
+.start pre{max-width:40rem;margin-bottom:1.5rem}
+footer{border-top:1px solid var(--rule);padding-block:2rem 3rem;color:var(--slate);font-size:.95rem}
+footer ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.5rem 1.75rem}
+
+@media (max-width:860px){
+  .screens{grid-template-columns:1fr}
+  .screen.ben,.phone{display:none}
+  .only-small{display:inline-flex}
+  .under{grid-template-columns:1fr}
+  .steps,.two,.code{grid-template-columns:1fr}
+  .top nav{gap:1rem}
+  .top nav .wide{display:none}
+  .table table{min-width:0}
+  .facts thead{display:none}
+  .facts tr{display:block;padding:1rem 0;border-bottom:1px solid var(--rule)}
+  .facts td{display:block;border:0;padding:0 0 .25rem}
+  .facts td:nth-child(2){color:var(--slate)}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body data-page="home">
+<header class="wrap top">
+  <a class="mark" href="/"><img src="/icon.svg" alt="">LiveRow</a>
+  <nav aria-label="Main">
+    <a href="https://github.com/SaeedKhan36/liverow/blob/main/docs/integration.md">Guide</a>
+    <a class="wide" href="https://github.com/SaeedKhan36/liverow/blob/main/docs/api.md">API</a>
+    <a href="https://github.com/SaeedKhan36/liverow">GitHub</a>
+  </nav>
+</header>
+
+<main>
+<div class="wrap hero">
+  <h1>Change a row. Every screen that can see it follows.</h1>
+  <div>
+  <p class="lead">LiveRow keeps SQL queries live on <strong>Cloudflare Workers</strong>, with D1 or PostgreSQL. You keep your schema, your access rules and your Cloudflare account. Open source under the MIT license, in public alpha.</p>
+  <div class="actions">
+    <div class="cmd"><code id="init">npx @liverow/cli@alpha init</code><button class="btn line small" type="button" data-copy="init">Copy</button></div>
+    <a class="btn line" href="https://github.com/SaeedKhan36/liverow">View on GitHub</a>
+  </div>
+  </div>
+</div>
+
+<div class="wrap stage" aria-labelledby="demo-title">
+  <div class="how-to">
+    <h2 id="demo-title">This board is live, and it is yours.</h2>
+    <span>Drag a card on Ava’s side and watch Ben’s.</span>
+  </div>
+  <div class="screens">
+    <div class="screen ava">
+      <header><span class="dot">A</span><span>Ava</span><span>this screen</span></header>
+      <iframe id="ava-frame" title="Ava’s view of the board"></iframe>
+    </div>
+    <div class="screen ben">
+      <header><span class="dot">B</span><span>Ben</span><span>any device with the link</span></header>
+      <iframe id="ben-frame" title="Ben’s view of the board"></iframe>
+    </div>
+  </div>
+  <div class="under">
+    <div class="sql">
+      <div class="actions">
+        <button class="btn" id="sql" type="button">Edit a row with SQL</button>
+        <a class="btn line only-small" id="open-ben" href="/demo/" target="_blank" rel="noopener">Open Ben’s side</a>
+        <button class="btn line" id="new-board" type="button">New board</button>
+      </div>
+      <p id="demo-status" role="status">Runs an UPDATE straight against D1, outside the app. Nothing tells the boards, so LiveRow’s minute check has to find it.</p>
+    </div>
+    <div class="phone">
+      <div id="qr"></div>
+      <p><strong>Be Ben on your phone.</strong>Scan to open this board on another device. Anyone with the link can edit it, and it is removed after a day without use.</p>
+    </div>
+  </div>
+</div>
+
+<section class="wrap" aria-labelledby="how">
+  <h2 id="how">How a change reaches the screen</h2>
+  <p class="intro">No separate sync server and no change stream to run. LiveRow is a library for your Worker, and it uses Durable Objects for the live connections.</p>
+  <ol class="steps">
+    <li><h3>A trigger notes the change</h3><p>Generated triggers on your tables record each insert, update and delete against a topic, such as one board or one team.</p></li>
+    <li><h3>A room rereads the query</h3><p>The topic’s Durable Object reads the access rules and the rows in one database snapshot, then sends each viewer only what they may see.</p></li>
+    <li><h3>A minute check catches the rest</h3><p>Clients reconnect after a drop. A scheduled check finds lost notifications and edits made outside the app, like the SQL button above.</p></li>
+  </ol>
+</section>
+
+<section class="wrap" aria-labelledby="code">
+  <h2 id="code">The code behind this board</h2>
+  <p class="intro">Excerpts from the Worker that runs the demo above. The full file is in the repository.</p>
+  <div class="code">
+    <div class="file"><h3>sync.config.ts</h3>
+<pre><code><span class="k">export default</span> defineSync({
+  tasks: {
+    key: [<span class="s">"board"</span>, <span class="s">"id"</span>],
+    topics: [<span class="s">"board:{board}"</span>],
+  },
+});</code></pre>
+    <div class="file" style="margin-top:1.25rem"><h3>In the browser, with React</h3>
+<pre><code><span class="k">const</span> { data, status } =
+  useLiveQuery(<span class="s">"tasks"</span>, { board });</code></pre></div>
+    </div>
+    <div class="file"><h3>worker.ts</h3>
+<pre><code>tasks: liveQuery({
+  args: z.object({ board }),
+  topic: ({ board }) =&gt; <span class="s">"board:"</span> + topicKey(board),
+  template: <span class="s">"board:{board}"</span>,
+  reads: [<span class="s">"tasks"</span>],
+  revision: <span class="s">"1"</span>,
+  access: everyone, <span class="c">// SQL that returns who may watch</span>
+  audiences: {
+    team: ({ board }) =&gt; [
+      <span class="s">"SELECT id,title,status,rank FROM tasks</span>
+<span class="s">       WHERE board=? ORDER BY rank"</span>,
+      board,
+    ],
+  },
+}),</code></pre></div>
+  </div>
+</section>
+
+<section class="wrap" aria-labelledby="tested">
+  <h2 id="tested">What has been tested</h2>
+  <p class="intro">Each result comes from a single run with one load generator. Multi-region capacity has not been measured yet.</p>
+  <div class="table"><table class="facts">
+    <thead><tr><th scope="col">Viewers</th><th scope="col">Where</th><th scope="col">Result</th></tr></thead>
+    <tbody>
+      <tr><td>3,000</td><td>Cloudflare, D1, four rooms</td><td>All 9,000 updates delivered, 95% within 1.1 s. Every viewer reconnected after a network drop and saw the write made while offline.</td></tr>
+      <tr><td>5,000</td><td>Local Workers runtime, one topic</td><td>All 15,000 updates delivered, 95% within 0.3 s, in two runs with no errors.</td></tr>
+      <tr><td>1,000</td><td>Local PostgreSQL restore from <code>pg_dump</code></td><td>Every open view showed the restored data within 0.21 s of starting the restore, including views of rows the backup did not have.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">Plus randomized failure runs on D1 and PostgreSQL 13 to 18. <a href="https://github.com/SaeedKhan36/liverow/blob/main/docs/validation.md">Read the validation record</a>.</p>
+</section>
+
+<section class="wrap" aria-labelledby="fit">
+  <h2 id="fit">Before you choose it</h2>
+  <div class="two">
+    <div><h3>Still open in the alpha</h3><ul>
+      <li>An independent security review.</li>
+      <li>Failure testing on hosted PostgreSQL.</li>
+      <li>Use in production by teams outside the project.</li>
+    </ul></div>
+    <div><h3>Not what it is for</h3><ul>
+      <li>Offline editing that merges later.</li>
+      <li>Several people typing in the same text.</li>
+      <li>Live search across a whole table.</li>
+    </ul></div>
+  </div>
+  <p class="note">Use it with sample data or internal tools for now. <a href="https://github.com/SaeedKhan36/liverow/blob/main/docs/roadmap.md">See the plan for a stable release</a>.</p>
+</section>
+
+<section class="wrap start" aria-labelledby="try">
+  <h2 id="try">Try it in a new app</h2>
+  <p class="intro">You need Node.js 22.13 or later. The starter runs locally without a Cloudflare account.</p>
+<pre><code id="start-cmds">mkdir board &amp;&amp; cd board
+npx @liverow/cli@alpha init
+npm pkg set devDependencies.wrangler=4.172.0
+npm install
+npm run dev</code></pre>
+  <div class="actions">
+    <a class="btn" href="https://github.com/SaeedKhan36/liverow/blob/main/docs/integration.md">Follow the guide</a>
+    <button class="btn line" type="button" data-copy="start-cmds">Copy commands</button>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <ul>
+    <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/LICENSE">MIT license</a></li>
+    <li><a href="https://www.npmjs.com/package/@liverow/cli">npm</a></li>
+    <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/CHANGELOG.md">Changelog</a></li>
+    <li><a href="https://github.com/SaeedKhan36/liverow/security">Report a vulnerability</a></li>
+  </ul>
+</footer>
+<script type="module" src="/browser.js"></script>
+</body>
+</html>

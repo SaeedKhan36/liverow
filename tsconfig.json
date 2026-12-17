@@ -17,6 +17,7 @@
     "packages/react",
     "examples/*/worker.ts",
     "examples/*/browser.ts",
+    "site/*.ts",
     "examples/chat/login.ts",
     "examples/auth/*.ts",
     "packages/postgres",

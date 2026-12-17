@@ -8,7 +8,8 @@ if (!Number.isInteger(parts) || parts < 1 || parts > 64)
 const state = mkdtempSync(join(tmpdir(), "liverow-"));
 mkdirSync("test-results/state", { recursive: true });
 writeFileSync("test-results/state/" + app, state);
-process.chdir("examples/" + app);
+// The website lives outside the examples folder.
+process.chdir(app === "site" ? "site" : "examples/" + app);
 const bundle = await Bun.build({
   entrypoints: ["browser.ts"],
   outdir: "public",

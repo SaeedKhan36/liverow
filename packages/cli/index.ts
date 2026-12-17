@@ -422,6 +422,8 @@ else if (command === "check") {
           "observability",
           "workers_dev",
           "preview_urls",
+          // Where the Worker runs. Not a binding, so it cannot reach remote resources.
+          "placement",
         ].includes(k),
     ) ||
     config.durable_objects?.bindings?.some((b: object) =>

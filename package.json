@@ -7,11 +7,13 @@
   },
   "workspaces": [
     "packages/*",
-    "examples/*"
+    "examples/*",
+    "site"
   ],
   "scripts": {
     "demo": "cd examples/board && bun run dev",
     "demo:sql": "cd examples/board && bun run sql",
+    "site": "cd site && bun run dev",
     "test": "vitest run",
     "liverow": "bun packages/cli/index.ts",
     "typecheck": "tsc -p . && tsc -p packages/cli",

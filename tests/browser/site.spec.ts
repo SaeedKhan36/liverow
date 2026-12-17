@@ -1,0 +1,53 @@
+import { test, expect } from "@playwright/test";
+const url = "http://127.0.0.1:8894";
+
+test("the home page board syncs between both views, a phone link and a direct SQL edit", async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(url);
+  const [ava, ben] = ["ava", "ben"].map((p) => page.frameLocator("#" + p + "-frame"));
+  for (const f of [ava, ben]) await expect(f.locator(".pill.live")).toBeVisible({ timeout: 20000 });
+  await ava.getByRole("button", { name: "Reset" }).click();
+  await expect(ben.locator('[data-col="backlog"]')).toContainText("Drag me to Done");
+
+  const frame = page.frame({ url: /as=ava/ })!;
+  const from = (await frame.locator("[data-card]", { hasText: "Drag me to Done" }).boundingBox())!;
+  const to = (await frame.locator('[data-col="done"] [data-list]').boundingBox())!;
+  await page.mouse.move(from.x + 30, from.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 60, from.y + 30, { steps: 4 });
+  await page.mouse.move(to.x + 30, to.y + 5, { steps: 12 });
+  await page.mouse.up();
+  await expect(ben.locator('[data-col="done"]')).toContainText("Drag me to Done");
+
+  // The phone opens Ben's view from the link in the QR code.
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.goto(url + (await page.locator("#open-ben").getAttribute("href"))!.replace(/^https?:\/\/[^/]+/, ""));
+  await expect(phone.locator(".pill.live")).toBeVisible({ timeout: 20000 });
+  await expect(phone.locator('[data-col="done"]')).toContainText("Drag me to Done");
+
+  // Edited outside the app, so only the minute check can deliver it.
+  await page.getByRole("button", { name: "Edit a row with SQL" }).click();
+  await expect(page.locator("#demo-status")).toContainText("moved to Done in D1");
+  expect((await fetch(url + "/__scheduled?cron=*+*+*+*+*")).ok).toBe(true);
+  for (const f of [ava, ben]) await expect(f.locator(".toast").filter({ hasText: "Direct SQL edit" })).toBeVisible();
+  await expect(phone.locator(".toast").filter({ hasText: "Direct SQL edit" })).toBeVisible();
+
+  // A new board starts from the sample cards and leaves the old one alone.
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(ava.locator('[data-col="backlog"]')).toContainText("Drag me to Done");
+  await expect(phone.locator('[data-col="done"]')).toContainText("Drag me to Done");
+  expect(errors).toEqual([]);
+});
+
+test("boards reject malformed IDs and the API limits each address", async ({ request }) => {
+  const post = (path: string, data: unknown, headers = {}) => request.post(url + path, { data, headers });
+  expect((await post("/api/board", { board: "short" })).status()).toBe(400);
+  expect((await post("/api/board", { board: "A".repeat(22) }, { Origin: "https://elsewhere.example" })).status()).toBe(400);
+  const read = await post("/sync/read", { name: "tasks", args: { board: "../other" } }, { "X-Demo-User": "ava" });
+  expect(read.status()).toBe(400);
+  const statuses: number[] = [];
+  for (let i = 0; i < 24; i++) statuses.push((await post("/api/sql", { board: "B".repeat(22) })).status());
+  expect(statuses).toContain(429);
+});

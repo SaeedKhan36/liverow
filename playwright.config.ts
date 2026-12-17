@@ -4,7 +4,7 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   timeout: 90000,
-  webServer: ["courses", "shop", "chat", "board"].map((app, i) => ({
+  webServer: ["courses", "shop", "chat", "board", "site"].map((app, i) => ({
     command: "bun tests/serve.ts " + app + " " + (8890 + i),
     url: "http://127.0.0.1:" + (8890 + i),
     reuseExistingServer: false,

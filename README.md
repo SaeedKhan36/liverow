@@ -6,7 +6,7 @@
 
 LiveRow runs in your Cloudflare account using Durable Objects and either D1 or PostgreSQL 13+ through Hyperdrive. You keep your schema, SQL and login. Use the TypeScript client directly or with React.
 
-[MIT license](LICENSE) · [Quickstart](docs/integration.md) · [API](docs/api.md) · [Examples](#examples) · [Contributing](CONTRIBUTING.md)
+**[Try it live on two devices](https://liverow-site.judiciary-gateway.workers.dev)** · [MIT license](LICENSE) · [Quickstart](docs/integration.md) · [API](docs/api.md) · [Examples](#examples) · [Contributing](CONTRIBUTING.md)
 
 > **Public alpha.** Try it with sample data. Independent security review, hosted PostgreSQL failure testing and outside production trials are still open. See the [production plan](docs/roadmap.md) before handling sensitive data.
 
