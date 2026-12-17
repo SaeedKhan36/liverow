@@ -107,24 +107,20 @@ const Icons = {
   drag: () => icon("M5 9l-3 3 3 3M19 9l3 3-3 3M2 12h20", 13),
 };
 
+// The LiveRow mark: an L made of table rows, with the bottom row live.
 function Logo({ size = 24 }: { size?: number }) {
   return h(
     "svg",
-    { width: size, height: size, viewBox: "0 0 32 32", "aria-hidden": true },
+    { width: size, height: size, viewBox: "0 0 64 64", "aria-hidden": true },
+    h("rect", { width: 64, height: 64, rx: 15, fill: "#0D2620" }),
     h(
-      "defs",
-      null,
-      h(
-        "linearGradient",
-        { id: "lr-logo", x1: 0, y1: 0, x2: 1, y2: 1 },
-        h("stop", { offset: 0, stopColor: "#67e8f9" }),
-        h("stop", { offset: 1, stopColor: "#0891b2" }),
-      ),
+      "g",
+      { fill: "#E8F0EB" },
+      h("path", { d: "M16 16.6a1.6 1.6 0 0 1 1.6-1.6h8.8a1.6 1.6 0 0 1 1.6 1.6V22H16z" }),
+      h("rect", { x: 16, y: 24, width: 12, height: 7 }),
+      h("rect", { x: 16, y: 33, width: 12, height: 7 }),
     ),
-    h("rect", { width: 32, height: 32, rx: 9, fill: "url(#lr-logo)" }),
-    h("rect", { x: 8, y: 9, width: 16, height: 3.4, rx: 1.7, fill: "#fff", opacity: 0.45 }),
-    h("rect", { x: 8, y: 14.3, width: 16, height: 3.4, rx: 1.7, fill: "#fff" }),
-    h("rect", { x: 8, y: 19.6, width: 10, height: 3.4, rx: 1.7, fill: "#fff", opacity: 0.45 }),
+    h("path", { fill: "#7CE0B5", d: "M16 42h28.5a3.5 3.5 0 0 1 0 7H17.6a1.6 1.6 0 0 1-1.6-1.6z" }),
   );
 }
 
