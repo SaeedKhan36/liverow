@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.3 (unreleased)
+## 0.1.0-alpha.3 (2026-12-17)
 
 - `liverow restore` saves every topic name before a D1 restore and queues each again afterwards. Previously, viewers of a topic created after the restore point kept showing removed data. If the final step fails, the remaining SQL goes to a private temporary file.
 - Document a PostgreSQL restore that keeps topic names from before the backup, with a test that runs the documented SQL against a real `pg_dump` restore.
