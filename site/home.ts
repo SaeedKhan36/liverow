@@ -220,8 +220,7 @@ function scrollEffects() {
     pin = $("pin"),
     track = $("track"),
     meter = $("meter"),
-    terminal = $("terminal"),
-    mark = $("mark");
+    terminal = $("terminal");
   const tones = [...document.querySelectorAll<HTMLElement>("[data-tone]")].filter((el) => el !== root);
   const statement = $("statement");
   const words = reduced ? [] : splitWords(statement, false);
@@ -336,11 +335,6 @@ function scrollEffects() {
     const t = terminal.getBoundingClientRect();
     const tp = clamp((vh * 0.95 - t.top) / (vh * 0.45));
     typed.forEach((line, i) => line.style.setProperty("--t", clamp(tp * typed.length - i).toFixed(3)));
-
-    // The wordmark rises out of the footer as the page ends.
-    // Measure the wordmark's frame, not the moving text, so the effect cannot feed itself.
-    const m = mark.parentElement!.getBoundingClientRect();
-    mark.style.setProperty("--p", ease(clamp((vh - m.top) / m.height)).toFixed(3));
   };
   const queue = () => {
     if (queued) return;
@@ -410,6 +404,6 @@ export function startHome() {
   walkthrough(tabs());
   scrollEffects();
   story();
-  appearOnce("lines", "checks");
+  appearOnce("lines", "checks", "ledger");
   void open(board);
 }

@@ -68,7 +68,7 @@ code,pre{font-family:var(--mono)}
 .nav.solid{background:color-mix(in srgb,var(--bg) 84%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-color:var(--line)}
 .nav .wrap{display:flex;align-items:center;gap:2rem;height:76px}
 .brand{display:flex;align-items:center;gap:.65rem;font-weight:700;font-size:1.2rem;letter-spacing:-.02em;text-decoration:none;margin-right:auto}
-.brand img{width:30px;height:30px}
+.brand svg{width:28px;height:28px;flex:none}
 .nav nav{display:flex;align-items:center;gap:2rem;font-size:1rem;font-weight:500;color:var(--muted)}
 .nav nav a{text-decoration:none;transition:color .2s}
 .nav nav a:hover{color:var(--text)}
@@ -231,12 +231,30 @@ h2{font-weight:700;font-size:clamp(2.2rem,4.6vw,3.9rem);line-height:1;letter-spa
 .terminal{border-radius:12px;background:var(--panel);overflow:hidden;box-shadow:0 40px 80px -40px rgba(0,0,0,.6)}
 .terminal pre{margin:0;padding:1.4rem 1.5rem;font-size:.92rem;line-height:1.95;overflow-x:auto}
 .start .ctas{margin-top:2rem}
-footer{padding-block:3rem 0;overflow:hidden;color:var(--faint);font-size:.95rem;border-top:1px solid var(--line)}
-footer .wrap{display:flex;flex-wrap:wrap;gap:1rem 2rem;align-items:center}
-footer .brand{color:var(--text)}
-footer ul{list-style:none;display:flex;flex-wrap:wrap;gap:.5rem 1.75rem;margin:0;padding:0}
-footer a{text-decoration:none;color:var(--muted)}
-footer a:hover{color:var(--text)}
+
+/* Footer: the links are rows in a table, and the first time it scrolls in an
+   update runs down them, like the live row in the logo. */
+footer{padding-block:clamp(4rem,7vw,6rem) 3rem;border-top:1px solid var(--line)}
+.foot{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:2.5rem clamp(2rem,5vw,5rem);align-items:start}
+.foot .brand{font-size:1.75rem;gap:.8rem}
+.foot .brand svg{width:44px;height:44px}
+.foot-about p{color:var(--muted);max-width:21rem;margin:1.4rem 0 0;line-height:1.55}
+.ledger{list-style:none;margin:0;padding:0;border-top:1px solid var(--line-2)}
+.ledger a{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto 1.1rem;align-items:center;gap:1.25rem;padding:1rem .25rem 1rem 1.25rem;border-bottom:1px solid var(--line-2);text-decoration:none;color:var(--text);isolation:isolate;transition:background-color .25s}
+.ledger a::before{content:"";position:absolute;left:0;top:-1px;bottom:-1px;width:4px;background:var(--live);border-radius:0 3px 3px 0;transform:scaleY(0);transition:transform .3s var(--ease)}
+.ledger a::after{content:"";position:absolute;inset:-1px 0;z-index:-1;background:var(--live);opacity:0;pointer-events:none}
+.ledger.in a::after{animation:flash 1.3s var(--ease) calc(var(--i) * .11s)}
+.ledger .name{font-weight:700;font-size:clamp(1.45rem,2.5vw,2.15rem);letter-spacing:-.035em;line-height:1.15}
+.ledger .where{font:400 .9rem var(--mono);color:var(--muted);text-align:right;overflow-wrap:anywhere}
+.ledger svg{width:1.1rem;height:1.1rem;color:var(--faint);transition:transform .25s var(--ease),color .25s}
+.ledger a:hover,.ledger a:focus-visible{background:color-mix(in srgb,var(--live) 9%,transparent)}
+.ledger a:hover::before,.ledger a:focus-visible::before{transform:scaleY(1)}
+.ledger a:hover .where{color:var(--text)}
+.ledger a:hover svg{color:var(--live);transform:translate(2px,-2px)}
+.ledger a:focus-visible{outline-offset:-2px;border-radius:0}
+.foot-base{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem 2rem;margin-top:clamp(3rem,6vw,5rem);color:var(--faint);font-size:.9rem}
+.foot-base a{color:var(--muted);text-decoration:none}
+.foot-base a:hover{color:var(--text)}
 
 /* Section headings rise word by word as they scroll in. */
 .h-split .wm{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.1em;margin-bottom:-.1em}
@@ -287,10 +305,6 @@ footer a:hover{color:var(--text)}
 /* The terminal types its commands as it scrolls in. */
 .terminal .tl{display:inline-block;clip-path:inset(-2px calc((1 - var(--t,1)) * 100%) -2px 0)}
 
-/* A wordmark that rises out of the footer. */
-.mark{overflow:hidden;padding-inline:clamp(18px,4vw,44px);max-width:var(--wide);margin:2rem auto 0}
-.mark span{display:block;font-weight:700;font-size:clamp(5rem,21vw,19rem);letter-spacing:-.065em;line-height:.84;padding-top:.04em;color:color-mix(in srgb,var(--text) 14%,var(--bg));transform:translateY(calc((1 - var(--p,1)) * 75%))}
-
 @media (max-width:900px){
   .nav nav .wide{display:none}
   .hero-grid{grid-template-columns:1fr}
@@ -310,6 +324,10 @@ footer a:hover{color:var(--text)}
   .results .row{grid-template-columns:1fr}
   .results .num{text-align:left}
   .terminal pre{white-space:pre-wrap;overflow-wrap:anywhere}
+  .foot{grid-template-columns:minmax(0,1fr)}
+  .ledger a{grid-template-columns:minmax(0,1fr) 1.1rem;row-gap:.15rem}
+  .ledger .where{grid-row:2;text-align:left}
+  .ledger svg{grid-row:1/3;grid-column:2}
 }
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}
@@ -323,7 +341,7 @@ footer a:hover{color:var(--text)}
 
 <header class="nav" id="nav">
   <div class="wrap">
-    <a class="brand" href="/"><img src="/icon.svg" alt="">LiveRow<span class="alpha">alpha</span></a>
+    <a class="brand" href="/"><svg viewBox="14 14 36 36" aria-hidden="true"><g fill="currentColor"><path d="M16 16.6a1.6 1.6 0 0 1 1.6-1.6h8.8a1.6 1.6 0 0 1 1.6 1.6V22H16z"/><rect x="16" y="24" width="12" height="7"/><rect x="16" y="33" width="12" height="7"/></g><path fill="var(--live)" d="M16 42h28.5a3.5 3.5 0 0 1 0 7H17.6a1.6 1.6 0 0 1-1.6-1.6z"/></svg>LiveRow<span class="alpha">alpha</span></a>
     <nav aria-label="Main">
       <a class="wide" href="#how">How it works</a>
       <a class="wide" href="#code">Code</a>
@@ -630,17 +648,21 @@ footer a:hover{color:var(--text)}
 </main>
 
 <footer data-tone="dark">
-  <div class="wrap">
-    <a class="brand" href="/"><img src="/icon.svg" alt="">LiveRow</a>
-    <ul>
-      <li><a href="https://github.com/SaeedKhan36/liverow">GitHub</a></li>
-      <li><a href="https://www.npmjs.com/package/@liverow/cli">npm</a></li>
-      <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/CHANGELOG.md">Changelog</a></li>
-      <li><a href="https://github.com/SaeedKhan36/liverow/security">Report a vulnerability</a></li>
-      <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/LICENSE">MIT license</a></li>
+  <div class="wrap foot">
+    <div class="foot-about">
+      <a class="brand" href="/"><svg viewBox="14 14 36 36" aria-hidden="true"><g fill="currentColor"><path d="M16 16.6a1.6 1.6 0 0 1 1.6-1.6h8.8a1.6 1.6 0 0 1 1.6 1.6V22H16z"/><rect x="16" y="24" width="12" height="7"/><rect x="16" y="33" width="12" height="7"/></g><path fill="var(--live)" d="M16 42h28.5a3.5 3.5 0 0 1 0 7H17.6a1.6 1.6 0 0 1-1.6-1.6z"/></svg>LiveRow</a>
+      <p>Live SQL for Cloudflare Workers, with D1 or PostgreSQL. Open source and in public alpha.</p>
+    </div>
+    <ul class="ledger" id="ledger" aria-label="Project links">
+      <li><a href="https://github.com/SaeedKhan36/liverow" style="--i:0"><span class="name">GitHub</span><span class="where">SaeedKhan36/liverow</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
+      <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/docs/integration.md" style="--i:1"><span class="name">Guide</span><span class="where">docs/integration.md</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
+      <li><a href="https://www.npmjs.com/package/@liverow/cli" style="--i:2"><span class="name">npm</span><span class="where">@liverow/cli</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
+      <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/CHANGELOG.md" style="--i:3"><span class="name">Changelog</span><span class="where">0.1.0-alpha.3</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
+      <li><a href="https://github.com/SaeedKhan36/liverow/security" style="--i:4"><span class="name">Report a vulnerability</span><span class="where">private advisory</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
+      <li><a href="https://github.com/SaeedKhan36/liverow/blob/main/LICENSE" style="--i:5"><span class="name">License</span><span class="where">MIT</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a></li>
     </ul>
   </div>
-  <div class="mark" aria-hidden="true"><span id="mark">LiveRow</span></div>
+  <div class="wrap foot-base"><span>This page and its demo run on LiveRow.</span><a href="#">Back to top</a></div>
 </footer>
 <script type="module" src="/browser.js"></script>
 </body>
