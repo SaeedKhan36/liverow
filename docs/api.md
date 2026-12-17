@@ -53,7 +53,7 @@ const client = createClient<BoardApi>();
 
 ## Browser and React
 
-`createClient()` uses the page origin. `watch(name, args, callback)` returns an unsubscribe function. `get(name, args)` returns a stable snapshot for external-store subscriptions. `mutate(name, args, mutationId?)` issues a normal HTTP write. The client keeps subscriptions in memory, shares sockets by topic, retries with jitter, and switches to 15-second HTTP reads after repeated socket failures.
+`createClient()` uses the page origin. `createClient({ base, headers })` calls a Worker at another address. Its `headers` callback runs before each request, so it can return a refreshed token. A frontend hosted elsewhere also needs that site in the server's `origins`; see [frontend on another site](integration.md#frontend-on-another-site-or-mobile). `watch(name, args, callback)` returns an unsubscribe function. `get(name, args)` returns a stable snapshot for external-store subscriptions. `mutate(name, args, mutationId?)` issues a normal HTTP write. The client keeps subscriptions in memory, shares sockets by topic, retries with jitter, and switches to 15-second HTTP reads after repeated socket failures.
 
 Each HTTP attempt has 30 seconds for the `headers` callback, request and response
 together. If the callback finishes after the deadline, the client discards its

@@ -208,7 +208,9 @@ Run `npx @liverow/cli@alpha init` in the project, then:
 
 ## Frontend on another site, or mobile
 
-List the exact sites in the app: `origins: ["https://app.example.com"]`. Everything else stays refused. Then point the client at the Worker:
+Your frontend can be hosted anywhere, such as Vercel, Netlify or your own server, or be a mobile app. The LiveRow Worker always runs on Cloudflare, because it needs Durable Objects to hold the live connections. Deploy the Worker as in [step 5](#5-deploy), and use its `workers.dev` address. For your own address, add `"routes": [{ "pattern": "api.example.com", "custom_domain": true }]` to `wrangler.json`. The domain must be on the same Cloudflare account.
+
+List the exact sites in the app: `origins: ["https://app.example.com"]`. Everything else stays refused. Origins must match exactly, so a preview deployment with its own address, such as a Vercel preview URL, is refused unless you list it too. Then point the client at the Worker:
 
 ```ts
 const client = createClient({
